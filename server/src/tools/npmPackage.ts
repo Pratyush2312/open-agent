@@ -1,7 +1,7 @@
 import { tool } from 'langchain';
 import { z } from 'zod';
 
-const packageNameRegex = /^(?:@[a-z0-9._-]+\/)?[a-z0-9._-]+$/;
+const packageNameRegex = /^(?:@[a-z0-9._-]+\/)?[a-z0-9._-]+$/i;
 
 const packageNameSchema = z.string()
     .min(1)
