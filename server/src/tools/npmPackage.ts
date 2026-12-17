@@ -12,10 +12,9 @@ const packageNameSchema = z.string()
     });
 
 const responseSchema = z.object({
-    'dist-tags': z.object({
-        latest: z.string()
-    }),
-    description: z.string().optional()
+    name: z.string(),
+    version: z.string(),
+    description:z.string().optional()
 });
 
 export default tool(
@@ -28,7 +27,7 @@ export default tool(
 
         try {
             const res = await fetch(
-                `https://registry.npmjs.org/${encodeURIComponent(packageName)}`,
+                `https://registry.npmjs.org/${encodeURIComponent(packageName)}/latest`,
                 {
                     signal: AbortSignal.timeout(10_000)
                 }
@@ -52,9 +51,10 @@ export default tool(
             }
 
             return JSON.stringify({
-                version: validData.data['dist-tags'].latest,
+                name: validData.data.name,
+                version: validData.data.version,
                 description: validData.data.description ?? '',
-                url: `https://www.npmjs.com/package/${packageName}`
+                url: `https://www.npmjs.com/package/${validData.data.name}`
             });
 
         } catch (error) {
@@ -78,7 +78,7 @@ export default tool(
     {
         name: 'npm_package_info',
         description:
-            'Retrieves the latest version, description and URL of an npm package. Use when the user asks for npm package information.',
+            'Retrieves the name, latest version, description and URL of an npm package. Use when the user asks for npm package information. npm package names are case-sensitive and almost always lowercase.',
         schema: z.object({
             packageName: z.string().describe(
                 'The npm package name, for example express or @langchain/core'

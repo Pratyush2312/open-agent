@@ -10,12 +10,10 @@ describe('npm package information tool', () => {
         const fetchMock = vi.fn().mockResolvedValue(
             new Response(
                 JSON.stringify({
-                    'dist-tags': {
-                        latest: '0.1.0'
-                    },
+                    name: 'toastiq',
+                    version: '0.1.0',
                     description: 'A modern light-weight toast notification library for React.'
-                }),
-                { status: 200 }
+                })
             )
         );
 
@@ -26,6 +24,7 @@ describe('npm package information tool', () => {
         });
 
         expect(JSON.parse(result)).toEqual({
+            name: 'toastiq',
             version: '0.1.0',
             description: 'A modern light-weight toast notification library for React.',
             url: 'https://www.npmjs.com/package/toastiq'
