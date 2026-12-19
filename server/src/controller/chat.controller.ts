@@ -59,9 +59,7 @@ export class ChatController {
     const userId = req.userId!;
     // Build the agent first so a configuration error never leaves an empty conversation behind.
     const agent = this.getAgent();
-    const chat = conversationId
-      ? await this.findOwned(conversationId, userId)
-      : await this.chats.create(userId);
+    const chat = conversationId ? await this.findOwned(conversationId, userId) : await this.chats.create(userId);
     const chatId = chat._id.toString();
 
     await this.messages.create({ chatId, userId, role: 'user', content });
