@@ -23,6 +23,11 @@ export class MessageDAO {
     const messages = await MessageModel.find({ chatId }).sort({ createdAt: -1 }).limit(limit).exec();
     return messages.reverse();
   }
+
+  /** Retrieves the earliest user message in a chat. */
+  async findFirstUserMessage(chatId: string) {
+    return MessageModel.findOne({ chatId, role: 'user' }).sort({ createdAt: 1, _id: 1 }).exec();
+  }
 }
 
 /** Shared message persistence adapter. */

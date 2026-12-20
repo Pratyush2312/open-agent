@@ -88,6 +88,57 @@ describe('conversation API', () => {
     );
   });
 
+  it('generates a title from the first user message after a successful retry', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const titleModel = new ScriptedModel([new AIMessage('Docker Networking')]);
+
+    const titleSpy = vi.spyOn(titleModel, '_generate');
+
+    const replyModel = new ScriptedModel([new AIMessage('Docker containers communicate through networks.')]);
+
+    vi.spyOn(replyModel, '_generate').mockRejectedValueOnce(new Error('Simulated assistant failure'));
+
+    const app = createApp({
+      buildAgent: () => buildAgent(replyModel),
+      buildTitleAgent: () => buildTitleAgent(titleModel),
+    });
+
+    const token = await register(app, 'retry-title@example.com');
+    const first = await request(app)
+      .post('/api/conversation')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ content: 'Explain Docker networking.' });
+
+    const chatId = conversationIdFrom(first.text);
+    expect(first.text).toContain('event: error');
+    expect(first.text).not.toContain('event: done');
+    expect(first.text).not.toContain('event: title');
+    expect(titleSpy).not.toHaveBeenCalled();
+
+    expect((await ChatModel.findById(chatId))?.title).toBe('New chat');
+    const second = await request(app).post('/api/conversation').set('Authorization', `Bearer ${token}`).send({
+      content: 'Please try again.',
+      conversationId: chatId,
+    });
+
+    expect(second.text).toContain('event: done');
+    expect(second.text).toContain('event: title');
+    expect(titleSpy).toHaveBeenCalledTimes(1);
+
+    expect((await ChatModel.findById(chatId))?.title).toBe('Docker Networking');
+    const titleMessages = titleSpy.mock.calls[0][0];
+
+    expect(titleMessages).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          content:
+            'User: Explain Docker networking.\nAssistant: Docker containers communicate through networks.',
+        }),
+      ]),
+    );
+  });
+
   it('continues an existing conversation without creating or renaming one', async () => {
     const app = scriptedApp([new AIMessage('Hi!'), new AIMessage('Still here.')], [new AIMessage('Friendly Greeting')]);
     const token = await register(app, 'continue@example.com');

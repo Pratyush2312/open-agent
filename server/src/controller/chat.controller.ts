@@ -112,7 +112,7 @@ export class ChatController {
             toolsUsed: event.toolsUsed,
           });
           if (chat.title === DEFAULT_CHAT_TITLE) {
-            titleTask = this.nameConversation(chatId, content, event.text);
+            titleTask = this.nameConversation(chatId, event.text);
           }
           writeSseEvent(res, {
             type: 'done',
@@ -149,12 +149,22 @@ export class ChatController {
   }
 
   /** Saves a title from the title agent, or from the first message if the agent fails; never rejects. */
-  private async nameConversation(
-    chatId: string,
-    firstMessage: string,
-    assistantReply: string,
-  ): Promise<string | undefined> {
+  private async nameConversation(chatId: string, assistantReply: string): Promise<string | undefined> {
     let title: string;
+    let firstMessage: string;
+
+    try {
+      const message = await this.messages.findFirstUserMessage(chatId);
+
+      if (!message) {
+        return undefined;
+      }
+
+      firstMessage = message.content;
+    } catch (error) {
+      console.error('Failed to retrieve the first user message.', error);
+      return undefined;
+    }
     const context = `User: ${firstMessage}\nAssistant: ${assistantReply}`;
     try {
       title = await generateTitle(this.getTitleAgent(), context, AbortSignal.timeout(TITLE_TIMEOUT_MS));
