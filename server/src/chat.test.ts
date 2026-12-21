@@ -214,6 +214,62 @@ describe('conversation API', () => {
     expect((await ChatModel.findById(chat._id))?.title).toBe('Weekend plans');
   });
 
+  it('does not overwrite a manual rename while automatic title generation is pending', async () => {
+    let markTitleStarted!: () => void;
+    const titleStarted = new Promise<void>((resolve) => {
+      markTitleStarted = resolve;
+    });
+
+    let releaseTitle!: () => void;
+    const titleGate = new Promise<void>((resolve) => {
+      releaseTitle = resolve;
+    });
+
+    const titleModel = new ScriptedModel([new AIMessage('Automatic Title')]);
+    const originalGenerate = titleModel._generate.bind(titleModel);
+    const titleSpy = vi.spyOn(titleModel, '_generate').mockImplementation(async (messages, options, runManager) => {
+      markTitleStarted();
+      await titleGate;
+      return originalGenerate(messages, options, runManager);
+    });
+
+    const app = createApp({
+      buildAgent: () => buildAgent(new ScriptedModel([new AIMessage('Here is your answer.')])),
+      buildTitleAgent: () => buildTitleAgent(titleModel),
+    });
+
+    const token = await register(app, 'delayed-title@example.com');
+
+    const responsePromise = request(app)
+      .post('/api/conversation')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ content: 'Explain Docker.' })
+      .then((response) => response);
+
+    // Wait until automatic title generation has started.
+    await titleStarted;
+
+    const chatId = (await ChatModel.findOne({}))!._id.toString();
+
+    const rename = await request(app)
+      .patch(`/api/conversation/${chatId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ title: 'My Manual Title' });
+
+    expect(rename.status).toBe(200);
+
+    // Allow automatic title generation to finish.
+    releaseTitle();
+
+    const response = await responsePromise;
+    const savedChat = await ChatModel.findById(chatId);
+
+    expect(titleSpy).toHaveBeenCalledTimes(1);
+    expect(response.text).toContain('event: done');
+    expect(response.text).not.toContain('event: title');
+    expect(savedChat?.title).toBe('My Manual Title');
+  });
+
   it('rejects an empty or overlong conversation title', async () => {
     const app = scriptedApp([]);
     const token = await register(app, 'invalid-rename@example.com');

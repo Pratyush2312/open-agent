@@ -173,8 +173,8 @@ export class ChatController {
       title = fallbackTitle(firstMessage);
     }
     try {
-      await this.chats.updateTitle(chatId, title);
-      return title;
+      const updatedChat=await this.chats.updateTitleIfCurrent(chatId, DEFAULT_CHAT_TITLE, title);
+      return updatedChat?.title;
     } catch (error) {
       console.error(error);
       return undefined;
