@@ -53,6 +53,54 @@ export class ChatDAO {
   async touch(chatId: string): Promise<void> {
     await ChatModel.updateOne({ _id: chatId }, { $set: { updatedAt: new Date() } }).exec();
   }
+
+  /**
+ * Assigns a chat to a project owned by the supplied user.
+ */
+  async assignChatToProject(
+    chatId: string,
+    projectId: string,
+    userId: string
+  ) {
+    return ChatModel.findOneAndUpdate(
+      { _id: chatId, userId },
+      { $set: { projectId } },
+      { new: true, runValidators: true }
+    ).exec();
+  }
+
+  /**
+   * Removes a chat from its currently assigned project.
+   */
+  async removeChatFromProject(chatId: string, userId: string) {
+    return ChatModel.findOneAndUpdate(
+      { _id: chatId, userId },
+      { $set: { projectId: null } },
+      { new: true, runValidators: true }
+    ).exec();
+  }
+
+  /**
+   * Lists chats belonging to a specific project and user.
+   */
+  async listByProject(projectId: string, userId: string) {
+    return ChatModel.find({ projectId, userId })
+      .sort({ updatedAt: -1 })
+      .limit(50)
+      .exec();
+  }
+
+  /**
+   * Removes project association from all chats belonging to a project.
+   */
+  async unassignAllFromProject(projectId: string, userId: string) {
+    return ChatModel.updateMany(
+      { projectId, userId },
+      { $set: { projectId: null } }
+    ).exec();
+  }
+
+
 }
 
 /** Shared chat persistence adapter. */

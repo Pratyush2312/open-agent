@@ -3,6 +3,7 @@ import type { ChatController } from '../controller/chat.controller.js';
 import { requireAuth } from '../middleware/auth.middleware.js';
 import { validate } from '../middleware/validate.middleware.js';
 import {
+  assignProjectValidators,
   conversationIdValidators,
   conversationToolsValidators,
   renameConversationValidators,
@@ -24,5 +25,7 @@ export function createChatRouter(controller: ChatController): Router {
   router.patch('/:conversationId/tools', conversationToolsValidators, validate, controller.updateTools);
   router.get('/:conversationId/messages', conversationIdValidators, validate, controller.listMessages);
   router.get('/:conversationId', conversationIdValidators, validate, controller.get);
+  router.patch("/:conversationId/project", assignProjectValidators, validate, controller.assignToProject);
+  router.delete("/:conversationId/project", conversationIdValidators, validate, controller.removeFromProject);
   return router;
 }

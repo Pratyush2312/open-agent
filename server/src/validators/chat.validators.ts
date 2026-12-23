@@ -35,4 +35,17 @@ export const renameConversationValidators = [
 export const conversationToolsValidators = [
   param('conversationId').isMongoId().withMessage('Invalid conversation id'),
   disabledToolsValidator(),
+]
+
+/** Validates the conversation and project IDs for project assignment. */
+export const assignProjectValidators = [
+  param('conversationId')
+    .isMongoId()
+    .withMessage('Invalid conversation id'),
+
+  body('projectId')
+    .isString()
+    .bail()
+    .isMongoId()
+    .withMessage('Invalid project id'),
 ];

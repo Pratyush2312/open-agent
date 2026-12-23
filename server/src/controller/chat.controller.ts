@@ -12,7 +12,8 @@ import { DEFAULT_CHAT_TITLE } from '../models/chat.model.js';
 import { AppError } from '../utils/AppError.js';
 import { sendSuccess } from '../utils/apiResponse.js';
 import { startSsePing, writeSseEvent } from '../utils/sse.js';
-
+import { projectDAO } from '../DAO/project.dao.js';
+import type { ProjectDAO } from '../DAO/project.dao.js';
 type Agent = ReturnType<typeof buildAgent>;
 type AgentGetter = (disabledTools: readonly string[]) => Agent;
 type TitleAgentGetter = () => TitleAgent;
@@ -30,6 +31,7 @@ export class ChatController {
     private readonly getTitleAgent: TitleAgentGetter,
     private readonly chats: ChatDAO = chatDAO,
     private readonly messages: MessageDAO = messageDAO,
+    private readonly projects: ProjectDAO = projectDAO,
   ) {}
 
   /** Lists the signed-in user's recent conversations. */
@@ -156,6 +158,64 @@ export class ChatController {
       res.off('close', onClose);
       if (isOpen(res)) res.end();
     }
+  };
+
+  /**
+ * Assigns a conversation to a project owned by the signed-in user.
+ */
+  assignToProject: RequestHandler = async (req, res) => {
+    const { conversationId, projectId } = matchedData<{
+      conversationId: string;
+      projectId: string;
+    }>(req);
+
+    const userId = req.userId!;
+
+    // Verify conversation ownership.
+    await this.findOwned(conversationId, userId);
+
+    // Verify project ownership.
+    const project = await this.projects.findProjectById(projectId, userId);
+
+    if (!project) {
+      throw new AppError(404, 'PROJECT_NOT_FOUND', 'Project not found');
+    }
+
+    const conversation = await this.chats.assignChatToProject(
+      conversationId,
+      projectId,
+      userId
+    );
+
+    if (!conversation) {
+      throw new AppError(404, 'CONVERSATION_NOT_FOUND', 'Conversation not found');
+    }
+
+    sendSuccess(res, 200, 'Conversation assigned to project', { conversation });
+  };
+
+  /**
+ * Removes a conversation from its assigned project.
+ */
+  removeFromProject: RequestHandler = async (req, res) => {
+    const { conversationId } = matchedData<{
+      conversationId: string;
+    }>(req);
+
+    const userId = req.userId!;
+
+    await this.findOwned(conversationId, userId);
+
+    const conversation = await this.chats.removeChatFromProject(
+      conversationId,
+      userId
+    );
+
+    if (!conversation) {
+      throw new AppError(404, 'CONVERSATION_NOT_FOUND', 'Conversation not found');
+    }
+
+    sendSuccess(res, 200, 'Conversation removed from project', { conversation });
   };
 
   /** Finds the user's conversation; other users' conversations are reported as not found. */
