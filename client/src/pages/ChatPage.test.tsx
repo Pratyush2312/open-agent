@@ -1651,6 +1651,11 @@ describe('isNearBottom', () => {
 });
 
 describe('chat loading placeholders', () => {
+  const projectList = () =>
+    Response.json({
+      success: true,
+      data: [],
+    });
   const chats = [
     { id: 'chat-1', title: 'First', updatedAt: new Date().toISOString() },
     { id: 'chat-2', title: 'Second', updatedAt: new Date().toISOString() },
@@ -1663,7 +1668,13 @@ describe('chat loading placeholders', () => {
 
   function renderPage(path: string, respond: (url: string) => Response | Promise<Response>) {
     vi.stubGlobal('matchMedia', () => ({ matches: false }));
-    vi.stubGlobal('fetch', vi.fn(async (url: string) => respond(url)));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url === '/api/projects') return projectList();
+        return respond(url);
+      }),
+    );
     Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
     render(
       <MemoryRouter initialEntries={[path]}>

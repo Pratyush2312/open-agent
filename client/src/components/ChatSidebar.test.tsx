@@ -161,6 +161,13 @@ describe('ChatSidebar loading states', () => {
           onSignOut={vi.fn()}
           onClose={vi.fn()}
           onCollapse={vi.fn()}
+          projects={[]}
+          projectsLoading={false}
+          onCreateProject={vi.fn().mockResolvedValue({})}
+          onRenameProject={vi.fn().mockResolvedValue(undefined)}
+          onUpdateProjectInstructions={vi.fn().mockResolvedValue(undefined)}
+          onDeleteProject={vi.fn().mockResolvedValue(undefined)}
+          onAssignChatToProject={vi.fn().mockResolvedValue(undefined)}
         />
       </MemoryRouter>,
     );

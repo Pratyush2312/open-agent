@@ -51,8 +51,8 @@ export function ChatSidebar({
   onSignOut,
   onClose,
   onCollapse,
-  projects,
-  projectsLoading,
+  projects=[],
+  projectsLoading=false,
   onCreateProject,
   onRenameProject,
   onUpdateProjectInstructions,
@@ -644,10 +644,11 @@ export function ChatSidebar({
             </section>
           ))}
 
-          {visibleChats.length === 0 && (
           {status === 'loading' && (
             <div className="mt-8 space-y-1">
-              <p role="status" className="sr-only">Loading…</p>
+              <p role="status" className="sr-only">
+                Loading…
+              </p>
               {['w-3/4', 'w-1/2', 'w-2/3', 'w-5/6'].map((width) => (
                 <div key={width} className="px-4 py-3">
                   <Skeleton className={`h-4 rounded-full ${width}`} />
@@ -655,6 +656,7 @@ export function ChatSidebar({
               ))}
             </div>
           )}
+
           {status === 'loaded' && visibleChats.length === 0 && (
             <p className="px-4 py-2 text-sm text-muted">{search ? 'No matching chats' : 'No chats yet'}</p>
           )}

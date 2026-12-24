@@ -140,12 +140,16 @@ export function ChatPage() {
     if (chatId) setNewChatDisabledTools([]);
   }, [chatId]);
 
-  useEffect(() => {
+    useEffect(() => {
     listChats()
-      .then(setChats)
-      .catch((reason: unknown) =>
-        setError(reason instanceof ApiError ? reason.message : 'Unable to load chats.'),
-      );
+      .then((loadedChats) => {
+        setChats(loadedChats);
+        setChatsStatus('loaded');
+      })
+      .catch((reason: unknown) => {
+        setChatsStatus('failed');
+        setError(reason instanceof ApiError ? reason.message : 'Unable to load chats.');
+      });
   }, []);
 
   useEffect(() => {
@@ -155,14 +159,6 @@ export function ChatPage() {
         setError(reason instanceof ApiError ? reason.message : 'Unable to load projects.');
       })
       .finally(() => setProjectsLoading(false));
-      .then((loadedChats) => {
-        setChats(loadedChats);
-        setChatsStatus('loaded');
-      })
-      .catch((reason: unknown) => {
-        setChatsStatus('failed');
-        setError(reason instanceof ApiError ? reason.message : 'Unable to load chats.');
-      });
   }, []);
 
   useEffect(() => {
@@ -199,26 +195,19 @@ export function ChatPage() {
                 (message) => streamedAssistantById.get(message.id) ?? message,
               );
 
-              const streamedAssistantMessages = [...streamedAssistantById.values()]
-                .filter((message) => !loadedIds.has(message.id));
-
-              const pendingMessages = current.filter(
-                (message) => message.id === 'assistant-pending',
+              const streamedAssistantMessages = [...streamedAssistantById.values()].filter(
+                (message) => !loadedIds.has(message.id),
               );
 
-              return [
-                ...latestLoadedMessages,
-                ...streamedAssistantMessages,
-                ...pendingMessages,
-              ];
+              const pendingMessages = current.filter((message) => message.id === 'assistant-pending');
+
+              return [...latestLoadedMessages, ...streamedAssistantMessages, ...pendingMessages];
             });
           }
         })
         .catch((reason: unknown) => {
-          if (!ignore) {
-            setError(reason instanceof ApiError ? reason.message : 'Unable to load messages.');
-          }
           if (ignore) return;
+
           setSettledChatId(chatId);
           setError(reason instanceof ApiError ? reason.message : 'Unable to load messages.');
         });
@@ -570,10 +559,11 @@ export function ChatPage() {
     }
   }
 
-  return (
+    return (
     <div className="flex h-dvh min-h-120 bg-background">
       <ChatSidebar
         chats={chats}
+        status={chatsStatus}
         chatId={chatId}
         userName={user?.name}
         open={sidebarOpen}
@@ -765,12 +755,18 @@ export function ChatPage() {
                 lastScrollTopRef.current = scrollTop;
               }}
             >
+              {messagesLoading && chatsStatus !== 'loading' && (
+                <p role="status" className="sr-only">Loading…</p>
+              )}
+
               <MessageList
                 messages={messages}
+                loading={messagesLoading}
                 busy={busy}
                 activeTools={activeTools}
                 onSuggestion={applySuggestion}
               />
+
               <div ref={bottom} />
             </section>
 
@@ -806,39 +802,6 @@ export function ChatPage() {
             </div>
           </>
         )}
-      <ChatSidebar chats={chats} status={chatsStatus} chatId={chatId} userName={user?.name} open={sidebarOpen} collapsed={sidebarCollapsed}
-        onNewChat={newChat} onRenameChat={handleRenameChat} onSignOut={() => void logout()} onClose={() => setSidebarOpen(false)}
-        onCollapse={collapseSidebar} />
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <AppHeader title={title} sidebarCollapsed={sidebarCollapsed} onMenuClick={openSidebar} messages={messages} busy={busy} />
-        <section
-          ref={scrollContainerRef}
-          className="min-h-0 flex-1 overflow-y-auto px-5 pb-10 pt-4 sm:px-10"
-          onScroll={(event) => {
-            const container = event.currentTarget;
-            const { scrollHeight, scrollTop, clientHeight } = container;
-            const distance = scrollHeight - scrollTop - clientHeight;
-            if (scrollTop < lastScrollTopRef.current && distance > SCROLL_UP_TOLERANCE) {
-              isNearBottomRef.current = false;
-            } else if (isNearBottom(container, RESUME_AUTOSCROLL_THRESHOLD)) {
-              isNearBottomRef.current = true;
-            }
-            lastScrollTopRef.current = scrollTop;
-          }}
-        >
-          {messagesLoading && chatsStatus !== 'loading' && <p role="status" className="sr-only">Loading…</p>}
-          <MessageList messages={messages} loading={messagesLoading} busy={busy} activeTools={activeTools} onSuggestion={applySuggestion} />
-          <div ref={bottom} />
-        </section>
-        <div className="w-full px-4 pb-4 sm:px-10 sm:pb-6">
-          {error && <p role="alert" className="mx-auto mb-3 max-w-3xl px-2 text-sm text-danger">{error}</p>}
-          <div className="mx-auto mb-2 max-w-3xl">
-            <ChatToolsMenu key={chatId ?? 'new'} disabledTools={disabledTools} busy={busy}
-              onLoad={loadChatTools} onChange={changeChatTools} />
-          </div>
-          <MessageInput value={prompt} busy={busy || savingTools} inputRef={input} voice={voice} onChange={setPrompt} onSubmit={submit} />
-          <p className="mt-3 text-center text-xs text-muted">AI can make mistakes. Check important information.</p>
-        </div>
       </main>
     </div>
   );
