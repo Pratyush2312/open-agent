@@ -5,9 +5,11 @@ import type { Project } from '../api/projects.ts';
 import { groupChatsByDate } from '../utils/groupChatsByDate.ts';
 import { Icon } from './Icon.tsx';
 import { IconButton } from './IconButton.tsx';
+import { Skeleton } from './Skeleton.tsx';
 
 type Props = {
   chats: Chat[];
+  status?: 'loading' | 'loaded' | 'failed';
   chatId?: string;
   userName?: string;
   open: boolean;
@@ -39,6 +41,7 @@ function initials(name = '') {
 
 export function ChatSidebar({
   chats,
+  status = 'loaded',
   chatId,
   userName,
   open,
@@ -642,6 +645,17 @@ export function ChatSidebar({
           ))}
 
           {visibleChats.length === 0 && (
+          {status === 'loading' && (
+            <div className="mt-8 space-y-1">
+              <p role="status" className="sr-only">Loading…</p>
+              {['w-3/4', 'w-1/2', 'w-2/3', 'w-5/6'].map((width) => (
+                <div key={width} className="px-4 py-3">
+                  <Skeleton className={`h-4 rounded-full ${width}`} />
+                </div>
+              ))}
+            </div>
+          )}
+          {status === 'loaded' && visibleChats.length === 0 && (
             <p className="px-4 py-2 text-sm text-muted">{search ? 'No matching chats' : 'No chats yet'}</p>
           )}
         </nav>
