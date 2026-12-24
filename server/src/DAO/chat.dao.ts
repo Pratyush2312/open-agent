@@ -94,7 +94,6 @@ export class ChatDAO {
   async listByProject(projectId: string, userId: string) {
     return ChatModel.find({ projectId, userId })
       .sort({ updatedAt: -1 })
-      .limit(50)
       .exec();
   }
 

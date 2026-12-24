@@ -26,6 +26,12 @@ export async function listMessages(chatId: string): Promise<Message[]> {
   return (await request<{ messages: Message[] }>(`/conversation/${chatId}/messages`)).messages;
 }
 
+export async function listProjectChats(projectId: string): Promise<Chat[]> {
+  return (
+    await request<{ conversations: Chat[] }>(`/conversation/project/${projectId}`)
+  ).conversations;
+}
+
 export async function updateChatTools(chatId: string, disabledTools: string[]): Promise<Chat> {
   return (await request<{ conversation: Chat }>(`/conversation/${chatId}/tools`, {
     method: 'PATCH',

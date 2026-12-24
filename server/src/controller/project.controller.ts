@@ -3,6 +3,7 @@ import type { ProjectDAO } from "../DAO/project.dao.js";
 import type { RequestHandler } from "express";
 import { sendSuccess } from "../utils/apiResponse.js";
 import { matchedData } from "express-validator";
+import { AppError } from "../utils/AppError.js";
 
 
 export class ProjectController {
@@ -33,18 +34,28 @@ export class ProjectController {
     rename: RequestHandler = async (req, res) => {
         const { projectId, title } = matchedData<{ projectId: string, title: string }>(req);
         const updatedProject = await this.projects.renameProject(projectId, req.userId!, title);
+        if (!updatedProject) {
+            throw new AppError(404,'PROJECT_NOT_FOUND','Project not found')
+        }
         sendSuccess(res, 200, 'Project title updated successfully', updatedProject);
     }
 
     updateInstructions: RequestHandler = async (req, res) => {
         const { projectId, instructions } = matchedData<{ projectId: string, instructions: string }>(req);
         const updatedProject = await this.projects.updateProjectInstructions(projectId, instructions, req.userId!);
+        if (!updatedProject) {
+            throw new AppError(404, 'PROJECT_NOT_FOUND', 'Project not found');
+        }
         sendSuccess(res, 200, 'Project instructions updated successfully', updatedProject);
     };
 
     delete: RequestHandler = async (req, res) => {
         const { projectId } = matchedData<{ projectId: string }>(req);
-        await this.projects.deleteProject(projectId, req.userId!);
+        const response = await this.projects.deleteProject(projectId, req.userId!);
+        if (!response) {
+            throw new AppError(404, 'PROJECT_NOT_FOUND', 'Project not found');
+
+        }
         sendSuccess(res, 200, 'Project deleted', null);
     }
 }

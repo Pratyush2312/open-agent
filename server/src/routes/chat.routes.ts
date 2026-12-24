@@ -9,6 +9,7 @@ import {
   renameConversationValidators,
   sendMessageValidators,
 } from '../validators/chat.validators.js';
+import { projectIdValidator } from '../validators/project.validators.js';
 
 /** Creates the authenticated conversation route group. */
 export function createChatRouter(controller: ChatController): Router {
@@ -21,6 +22,7 @@ export function createChatRouter(controller: ChatController): Router {
   router.use(requireAuth);
   router.post('/', sendMessageValidators, validate, controller.sendMessage);
   router.get('/', controller.list);
+  router.get('/project/:projectId', projectIdValidator, controller.listByProject);
   router.patch('/:conversationId', renameConversationValidators, validate, controller.rename);
   router.patch('/:conversationId/tools', conversationToolsValidators, validate, controller.updateTools);
   router.get('/:conversationId/messages', conversationIdValidators, validate, controller.listMessages);

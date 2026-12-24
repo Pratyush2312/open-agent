@@ -40,6 +40,18 @@ export class ChatController {
     sendSuccess(res, 200, 'Conversations retrieved', { conversations });
   };
 
+  /** Lists all conversations belonging to a project owned by the signed-in user. */
+  listByProject: RequestHandler = async (req, res) => {
+    const { projectId } = matchedData<{ projectId: string }>(req);
+    const userId = req.userId!;
+    const project = await this.projects.findProjectById(projectId, userId);
+    if (!project) {
+      throw new AppError(404, 'PROJECT_NOT_FOUND', 'Project not found');
+    }
+    const conversations = await this.chats.listByProject(projectId, userId);
+    sendSuccess(res, 200, 'Project conversations retrieved', { conversations });
+  };
+
   /** Returns a conversation only when it belongs to the signed-in user. */
   get: RequestHandler = async (req, res) => {
     const { conversationId } = matchedData<{ conversationId: string }>(req);
@@ -97,28 +109,20 @@ export class ChatController {
       );
     }
 
-    if (!existing && projectId) {
-      const project = await this.projects.findProjectById(projectId, userId);
-
-      if (!project) {
-        throw new AppError(404, 'PROJECT_NOT_FOUND', 'Project not found');
-      }
-    }
     const disabledTools = existing?.disabledTools ?? initialTools ?? [];
 
     let projectInstructions: string | undefined;
 
-    if (existing?.projectId) {
-      const project = await this.projects.findProjectById(
-        existing.projectId.toString(),
-        userId,
-      );
+    const activeProjectId = existing?.projectId?.toString() ?? projectId;
+
+    if (activeProjectId) {
+      const project = await this.projects.findProjectById(activeProjectId, userId);
 
       if (!project) {
         throw new AppError(404, 'PROJECT_NOT_FOUND', 'Project not found');
       }
 
-      if ('instructions' in project && typeof project.instructions === 'string') {
+      if (typeof project.instructions === 'string') {
         projectInstructions = project.instructions;
       }
     }

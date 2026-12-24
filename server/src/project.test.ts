@@ -345,4 +345,78 @@ describe('project API', () => {
             'Use Python.',
         ]);
     });
+
+    it('returns 404 when attempting to rename a project that does not belong to the user', async () => {
+        const app = createApp();
+
+        await register(app, 'missing-project-owner@example.com');
+        const otherToken = await register(app, 'missing-project-other@example.com');
+
+        const owner = await UserModel.findOne({
+            email: 'missing-project-owner@example.com',
+        });
+
+        const project = await ProjectModel.create({
+            title: 'Private project',
+            instructions: 'Private instructions.',
+            userId: owner?._id,
+        });
+
+        const response = await request(app)
+            .patch(`/api/projects/${project._id}/rename`)
+            .set('Authorization', `Bearer ${otherToken}`)
+            .send({ title: 'Updated title' });
+
+        expect(response.status).toBe(404);
+        expect(response.body.success).toBe(false);
+    });
+
+    it('returns 404 when attempting to update a project that does not belong to the user', async () => {
+        const app = createApp();
+
+        await register(app, 'missing-project-owner@example.com');
+        const otherToken = await register(app, 'missing-project-other@example.com');
+
+        const owner = await UserModel.findOne({
+            email: 'missing-project-owner@example.com',
+        });
+
+        const project = await ProjectModel.create({
+            title: 'Private project',
+            instructions: 'Private instructions.',
+            userId: owner?._id,
+        });
+
+        const response = await request(app)
+            .patch(`/api/projects/${project._id}/instructions`)
+            .set('Authorization', `Bearer ${otherToken}`)
+            .send({ instructions: 'Updated instructions' });
+
+        expect(response.status).toBe(404);
+        expect(response.body.success).toBe(false);
+    });
+
+    it('returns 404 when attempting to delete a project that does not belong to the user', async () => {
+        const app = createApp();
+
+        await register(app, 'missing-project-owner@example.com');
+        const otherToken = await register(app, 'missing-project-other@example.com');
+
+        const owner = await UserModel.findOne({
+            email: 'missing-project-owner@example.com',
+        });
+
+        const project = await ProjectModel.create({
+            title: 'Private project',
+            instructions: 'Private instructions.',
+            userId: owner?._id,
+        });
+
+        const response = await request(app)
+            .patch(`/api/projects/${project._id}/delete`)
+            .set('Authorization', `Bearer ${otherToken}`)
+
+        expect(response.status).toBe(404);
+        expect(response.body.success).toBe(false);
+    });
 });

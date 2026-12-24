@@ -50,6 +50,7 @@ function chatApp() {
     get: spyHandler(),
     assignToProject: spyHandler(),
     removeFromProject: spyHandler(),
+    listByProject:spyHandler()
   };
   const app = express();
   app.use(express.json());

@@ -682,5 +682,48 @@ describe('conversation API', () => {
       .toBe(project._id.toString());
   });
 
+  it('passes project instructions to the agent on the first message of a new project conversation', async () => {
+    let receivedInstructions: string | undefined;
+
+    const instructions = 'Always answer using concise explanations and TypeScript examples.';
+
+    const app = createApp({
+      buildAgent: (_model, disabledTools = [], projectInstructions) => {
+        receivedInstructions = projectInstructions;
+
+        return buildAgent(
+          new ScriptedModel([new AIMessage('Understood.')]),
+          disabledTools,
+          projectInstructions,
+        );
+      },
+      buildTitleAgent: () => buildTitleAgent(new ScriptedModel([])),
+    });
+
+    const token = await register(app, 'new-project-instructions@example.com');
+    const user = await UserModel.findOne({ email: 'new-project-instructions@example.com' });
+
+    const project = await ProjectModel.create({
+      title: 'TypeScript Development',
+      instructions,
+      userId: user?._id,
+    });
+
+    const response = await request(app)
+      .post('/api/conversation')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        content: 'Explain interfaces.',
+        projectId: project._id.toString(),
+      });
+
+    const chatId = conversationIdFrom(response.text);
+    const savedChat = await ChatModel.findById(chatId);
+
+    expect(response.status).toBe(200);
+    expect(response.text).toContain('event: done');
+    expect(receivedInstructions).toBe(instructions);
+    expect(savedChat?.projectId?.toString()).toBe(project._id.toString());
+  });
 
 });

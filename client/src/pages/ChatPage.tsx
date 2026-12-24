@@ -12,6 +12,7 @@ import {
   type Message,
   assignChatToProject,
   removeChatFromProject,
+  listProjectChats,
 } from '../api/chats.ts';
 import { readSseStream, type StreamEvent } from '../api/sse.ts';
 import { useAuth } from '../auth/AuthContext.tsx';
@@ -64,7 +65,7 @@ export function ChatPage() {
   const [instructionsDraft, setInstructionsDraft] = useState('');
   const [savingInstructions, setSavingInstructions] = useState(false);
   const [instructionsError, setInstructionsError] = useState('');
-
+  const [projectChats, setProjectChats] = useState<Chat[]>([]);
   const voice = useSpeechRecognition({
     value: prompt,
     onChange: setPrompt,
@@ -91,14 +92,33 @@ export function ChatPage() {
     ? projects.find((project) => project.id === projectId)
     : undefined;
 
-  const projectChats = projectId
-    ? chats.filter((chat) => chat.projectId === projectId)
-    : [];
-
   function resetAutoScroll() {
     isNearBottomRef.current = true;
     lastScrollTopRef.current = scrollContainerRef.current?.scrollTop ?? 0;
   }
+
+  useEffect(() => {
+    if (!projectId) {
+      setProjectChats([]);
+      return;
+    }
+
+    let ignore = false;
+
+    listProjectChats(projectId)
+      .then((loadedChats) => {
+        if (!ignore) setProjectChats(loadedChats);
+      })
+      .catch((reason: unknown) => {
+        if (!ignore) {
+          setError(reason instanceof ApiError ? reason.message : 'Unable to load project chats.');
+        }
+      });
+
+    return () => {
+      ignore = true;
+    };
+  }, [projectId]);
 
   useEffect(() => {
     setProjectComposerOpen(false);
@@ -316,6 +336,14 @@ export function ChatPage() {
       : await removeChatFromProject(targetChatId);
 
     storeChat(updatedChat);
+
+    setProjectChats((current) => {
+      if (updatedChat.projectId !== projectId) {
+        return current.filter((chat) => chat.id !== targetChatId);
+      }
+
+      return [updatedChat, ...current.filter((chat) => chat.id !== targetChatId)];
+    });
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -399,11 +427,17 @@ export function ChatPage() {
 
   function refreshChat(chatId: string) {
     getChat(chatId)
-      .then((updatedChat) =>
-        setChats((current) =>
-          current.map((chat) => (chat.id === chatId ? updatedChat : chat)),
-        ),
-      )
+      .then((updatedChat) => {
+        setChats((current) => current.map((chat) => (chat.id === chatId ? updatedChat : chat)));
+
+        setProjectChats((current) => {
+          if (updatedChat.projectId !== projectId) {
+            return current.filter((chat) => chat.id !== chatId);
+          }
+
+          return [updatedChat, ...current.filter((chat) => chat.id !== chatId)];
+        });
+      })
       .catch(() => {});
   }
 
