@@ -1,4 +1,4 @@
-import { body, param } from "express-validator";
+import { body, param, query } from "express-validator";
 
 /**
  * @description Validates the request body when creating a project.
@@ -50,4 +50,12 @@ export const updateInstructionsValidators = [
         .trim()
         .isLength({ max: 4000 })
         .withMessage("Instructions must be at most 4000 characters"),
+];
+
+export const projectPaginationValidator = [
+    query("limit")
+        .optional()
+        .isInt({ min: 1, max: 100 })
+        .withMessage("Limit must be an integer between 1 and 100")
+        .toInt(),
 ];

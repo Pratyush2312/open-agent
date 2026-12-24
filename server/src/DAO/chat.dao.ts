@@ -91,9 +91,14 @@ export class ChatDAO {
   /**
    * Lists chats belonging to a specific project and user.
    */
-  async listByProject(projectId: string, userId: string) {
+  async listByProject(
+    projectId: string,
+    userId: string,
+    limit: number,
+  ) {
     return ChatModel.find({ projectId, userId })
       .sort({ updatedAt: -1 })
+      .limit(limit)
       .exec();
   }
 

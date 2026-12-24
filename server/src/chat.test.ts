@@ -726,4 +726,58 @@ describe('conversation API', () => {
     expect(savedChat?.projectId?.toString()).toBe(project._id.toString());
   });
 
+  it('limits conversations returned for a project', async () => {
+    const app = scriptedApp([]);
+    const token = await register(app, 'project-pagination@example.com');
+    const user = await UserModel.findOne({ email: 'project-pagination@example.com' });
+
+    const project = await ProjectModel.create({
+      title: 'Pagination test',
+      userId: user?._id,
+    });
+
+    await ChatModel.insertMany(
+      Array.from({ length: 25 }, (_, index) => ({
+        userId: user?._id,
+        projectId: project._id,
+        title: `Conversation ${index + 1}`,
+      })),
+    );
+
+    const defaultResponse = await request(app)
+      .get(`/api/conversation/project/${project._id}`)
+      .set('Authorization', `Bearer ${token}`);
+
+    const customResponse = await request(app)
+      .get(`/api/conversation/project/${project._id}?limit=10`)
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(defaultResponse.status).toBe(200);
+    expect(defaultResponse.body.data.conversations).toHaveLength(20);
+
+    expect(customResponse.status).toBe(200);
+    expect(customResponse.body.data.conversations).toHaveLength(10);
+  });
+
+  it('returns 400 error on invalid project id', async () => {
+    const app = createApp({
+      buildAgent: (_model, disabledTools = [], projectInstructions) => {
+        return buildAgent(
+          new ScriptedModel([new AIMessage('Understood.')]),
+          disabledTools,
+          projectInstructions,
+        );
+      },
+      buildTitleAgent: () => buildTitleAgent(new ScriptedModel([])),
+    });
+
+    const token = await register(app, 'new-project-instructions@example.com');
+
+    const response = await request(app)
+      .get('/api/conversation/project/not-a-valid-id')
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(response.status).toBe(400);
+    expect(response.body.success).toBe(false);
+  });
 });
