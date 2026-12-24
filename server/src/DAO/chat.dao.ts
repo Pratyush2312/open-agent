@@ -3,8 +3,16 @@ import { ChatModel } from '../models/chat.model.js';
 /** Provides chat persistence scoped to its owner. */
 export class ChatDAO {
   /** Creates an untitled chat for its owner. */
-  async create(userId: string, disabledTools: readonly string[] = []) {
-    return ChatModel.create({ userId, disabledTools: [...disabledTools] });
+  async create(
+    userId: string,
+    disabledTools: readonly string[] = [],
+    projectId?: string,
+  ) {
+    return ChatModel.create({
+      userId,
+      disabledTools: [...disabledTools],
+      ...(projectId ? { projectId } : {}),
+    });
   }
 
   /** Lists a user's newest chats first, capped at fifty. */

@@ -15,7 +15,7 @@ import { startSsePing, writeSseEvent } from '../utils/sse.js';
 import { projectDAO } from '../DAO/project.dao.js';
 import type { ProjectDAO } from '../DAO/project.dao.js';
 type Agent = ReturnType<typeof buildAgent>;
-type AgentGetter = (disabledTools: readonly string[]) => Agent;
+type AgentGetter = (disabledTools: readonly string[],projectInstruction?:string) => Agent;
 type TitleAgentGetter = () => TitleAgent;
 
 const TITLE_TIMEOUT_MS = 10_000;
@@ -73,20 +73,58 @@ export class ChatController {
 
   /** Continues the given conversation, or starts one when no id is sent, and streams the reply as SSE. */
   sendMessage: RequestHandler = async (req, res) => {
-    const { content, conversationId, disabledTools: initialTools } = matchedData<{
+    const {
+      content,
+      conversationId,
+      disabledTools: initialTools,
+      projectId,
+    } = matchedData<{
       content: string;
       conversationId?: string;
       disabledTools?: string[];
+      projectId?: string;
     }>(req);
     const userId = req.userId!;
     if (conversationId && initialTools !== undefined) {
       throw new AppError(400, 'VALIDATION_ERROR', 'Update existing chat tools using the tools endpoint');
     }
     const existing = conversationId ? await this.findOwned(conversationId, userId) : undefined;
+    if (existing && projectId) {
+      throw new AppError(
+        400,
+        'VALIDATION_ERROR',
+        'Cannot assign a project when continuing an existing conversation',
+      );
+    }
+
+    if (!existing && projectId) {
+      const project = await this.projects.findProjectById(projectId, userId);
+
+      if (!project) {
+        throw new AppError(404, 'PROJECT_NOT_FOUND', 'Project not found');
+      }
+    }
     const disabledTools = existing?.disabledTools ?? initialTools ?? [];
+
+    let projectInstructions: string | undefined;
+
+    if (existing?.projectId) {
+      const project = await this.projects.findProjectById(
+        existing.projectId.toString(),
+        userId,
+      );
+
+      if (!project) {
+        throw new AppError(404, 'PROJECT_NOT_FOUND', 'Project not found');
+      }
+
+      if ('instructions' in project && typeof project.instructions === 'string') {
+        projectInstructions = project.instructions;
+      }
+    }
     // Build the agent before creating a chat so configuration errors leave no empty conversation.
-    const agent = this.getAgent(disabledTools);
-    const chat = existing ?? await this.chats.create(userId, disabledTools);
+    const agent = this.getAgent(disabledTools, projectInstructions);
+    const chat = existing ?? await this.chats.create(userId, disabledTools, projectId);
     const chatId = chat._id.toString();
 
     await this.messages.create({ chatId, userId, role: 'user', content });

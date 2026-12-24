@@ -15,6 +15,8 @@ describe('ChatSidebar search', () => {
       <MemoryRouter>
         <ChatSidebar
           chats={chats}
+          projects={[]}
+          projectsLoading={false}
           open={false}
           collapsed={false}
           onNewChat={vi.fn()}
@@ -22,6 +24,20 @@ describe('ChatSidebar search', () => {
           onSignOut={vi.fn()}
           onClose={vi.fn()}
           onCollapse={vi.fn()}
+          onCreateProject={vi.fn(async () => ({
+            id: 'project-1',
+            data: {
+              title: 'Test project',
+              instructions: '',
+              userId: 'user-1',
+              createdAt: '',
+              updatedAt: '',
+            },
+          }))}
+          onRenameProject={vi.fn(async () => undefined)}
+          onUpdateProjectInstructions={vi.fn(async () => undefined)}
+          onDeleteProject={vi.fn(async () => undefined)}
+          onAssignChatToProject={vi.fn(async () => undefined)}
         />
       </MemoryRouter>,
     );
@@ -82,6 +98,8 @@ describe('ChatSidebar date groups', () => {
               { id: 'older', title: 'Older chat', updatedAt: new Date(2025, 10, 15, 9, 0).toISOString() },
               { id: 'legacy', title: 'Legacy chat' },
             ]}
+            projects={[]}
+            projectsLoading={false}
             chatId="today"
             open={false}
             collapsed={false}
@@ -90,6 +108,20 @@ describe('ChatSidebar date groups', () => {
             onSignOut={vi.fn()}
             onClose={vi.fn()}
             onCollapse={vi.fn()}
+            onCreateProject={vi.fn(async () => ({
+              id: 'project-1',
+              data: {
+                title: 'Test project',
+                instructions: '',
+                userId: 'user-1',
+                createdAt: '',
+                updatedAt: '',
+              },
+            }))}
+            onRenameProject={vi.fn(async () => undefined)}
+            onUpdateProjectInstructions={vi.fn(async () => undefined)}
+            onDeleteProject={vi.fn(async () => undefined)}
+            onAssignChatToProject={vi.fn(async () => undefined)}
           />
         </MemoryRouter>,
       );

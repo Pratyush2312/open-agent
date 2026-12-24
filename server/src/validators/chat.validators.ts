@@ -20,8 +20,27 @@ export const conversationIdValidators = [
 
 /** Validates a trimmed message and the optional conversation it continues. */
 export const sendMessageValidators = [
-  body('content').isString().bail().trim().isLength({ min: 1, max: 4000 }).withMessage('Message must be 1–4000 characters'),
-  body('conversationId').optional().isString().bail().isMongoId().withMessage('Invalid conversation id'),
+  body('content')
+    .isString()
+    .bail()
+    .trim()
+    .isLength({ min: 1, max: 4000 })
+    .withMessage('Message must be 1–4000 characters'),
+
+  body('conversationId')
+    .optional()
+    .isString()
+    .bail()
+    .isMongoId()
+    .withMessage('Invalid conversation id'),
+
+  body('projectId')
+    .optional()
+    .isString()
+    .bail()
+    .isMongoId()
+    .withMessage('Invalid project id'),
+
   disabledToolsValidator().optional(),
 ];
 

@@ -48,6 +48,8 @@ function chatApp() {
     updateTools: spyHandler(),
     listMessages: spyHandler(),
     get: spyHandler(),
+    assignToProject: spyHandler(),
+    removeFromProject: spyHandler(),
   };
   const app = express();
   app.use(express.json());

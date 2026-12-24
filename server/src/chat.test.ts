@@ -10,6 +10,7 @@ import { ChatModel } from './models/chat.model.js';
 import { MessageModel } from './models/message.model.js';
 import { UserModel } from './models/user.model.js';
 import { ScriptedModel } from './test/scriptedModel.js';
+import { ProjectModel } from './models/project.model.js';
 
 let mongo: MongoMemoryServer;
 
@@ -207,6 +208,54 @@ describe('conversation API', () => {
     expect(messages.map((message) => message.content)).toEqual(['Hello', 'Hi!', 'Are you there?', 'Still here.']);
     expect(await ChatModel.countDocuments()).toBe(1);
   });
+
+
+  it('passes project instructions to the agent when continuing a project conversation', async () => {
+    let receivedInstructions: string | undefined;
+
+    const instructions = 'Always answer using concise explanations and TypeScript examples.';
+
+    const app = createApp({
+      buildAgent: (_model, disabledTools = [], projectInstructions) => {
+        receivedInstructions = projectInstructions;
+
+        return buildAgent(
+          new ScriptedModel([new AIMessage('Understood.')]),
+          disabledTools,
+          projectInstructions,
+        );
+      },
+      buildTitleAgent: () => buildTitleAgent(new ScriptedModel([])),
+    });
+
+    const token = await register(app, 'project-instructions@example.com');
+    const user = await UserModel.findOne({ email: 'project-instructions@example.com' });
+
+    const project = await ProjectModel.create({
+      title: 'TypeScript Development',
+      instructions,
+      userId: user?._id,
+    });
+
+    const chat = await ChatModel.create({
+      userId: user?._id,
+      projectId: project._id,
+      title: 'TypeScript discussion',
+    });
+
+    const response = await request(app)
+      .post('/api/conversation')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        content: 'Explain interfaces.',
+        conversationId: chat._id.toString(),
+      });
+
+    expect(response.status).toBe(200);
+    expect(response.text).toContain('event: done');
+    expect(receivedInstructions).toBe(instructions);
+  });
+
 
   it('falls back to the first message when the title agent fails', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -503,4 +552,136 @@ describe('conversation API', () => {
     });
     expect(assistant?.usage?.outputTokens).toBe(Math.ceil(replyText.length / 4));
   });
+
+
+  it('assigns an owned conversation to a project', async () => {
+    const app = scriptedApp([]);
+    const token = await register(app, 'assign-project@example.com');
+    const user = await UserModel.findOne({ email: 'assign-project@example.com' });
+
+    const project = await ProjectModel.create({
+      title: 'Development',
+      instructions: 'Use TypeScript.',
+      userId: user?._id,
+    });
+
+    const chat = await ChatModel.create({ userId: user?._id });
+
+    const response = await request(app)
+      .patch(`/api/conversation/${chat._id}/project`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ projectId: project._id.toString() });
+
+    const updatedChat = await ChatModel.findById(chat._id);
+
+    expect(response.status).toBe(200);
+    expect(updatedChat?.projectId?.toString()).toBe(project._id.toString());
+  });
+
+  it('removes a conversation from its project', async () => {
+    const app = scriptedApp([]);
+    const token = await register(app, 'remove-project@example.com');
+    const user = await UserModel.findOne({ email: 'remove-project@example.com' });
+
+    const project = await ProjectModel.create({
+      title: 'Development',
+      instructions: 'Use TypeScript.',
+      userId: user?._id,
+    });
+
+    const chat = await ChatModel.create({
+      userId: user?._id,
+      projectId: project._id,
+    });
+
+    const response = await request(app)
+      .delete(`/api/conversation/${chat._id}/project`)
+      .set('Authorization', `Bearer ${token}`);
+
+    const updatedChat = await ChatModel.findById(chat._id);
+
+    expect(response.status).toBe(200);
+    expect(updatedChat?.projectId).toBeNull();
+  });
+
+
+  it('prevents assigning a conversation to another user’s project', async () => {
+    const app = scriptedApp([]);
+    const ownerToken = await register(app, 'project-owner@example.com');
+    const otherToken = await register(app, 'project-other@example.com');
+
+    const owner = await UserModel.findOne({ email: 'project-owner@example.com' });
+    const other = await UserModel.findOne({ email: 'project-other@example.com' });
+
+    const project = await ProjectModel.create({
+      title: 'Private project',
+      instructions: 'Private instructions',
+      userId: owner?._id,
+    });
+
+    const chat = await ChatModel.create({ userId: other?._id });
+
+    const response = await request(app)
+      .patch(`/api/conversation/${chat._id}/project`)
+      .set('Authorization', `Bearer ${otherToken}`)
+      .send({ projectId: project._id.toString() });
+
+    expect(response.status).toBe(404);
+    expect((await ChatModel.findById(chat._id))?.projectId).toBeNull();
+  });
+
+  it('prevents assigning another user’s conversation to a project', async () => {
+    const app = scriptedApp([]);
+    const ownerToken = await register(app, 'chat-owner@example.com');
+    const otherToken = await register(app, 'chat-other@example.com');
+
+    const owner = await UserModel.findOne({ email: 'chat-owner@example.com' });
+    const other = await UserModel.findOne({ email: 'chat-other@example.com' });
+
+    const project = await ProjectModel.create({
+      title: 'My project',
+      instructions: 'Project-specific instructions.',
+      userId: other?._id,
+    });
+
+    const chat = await ChatModel.create({ userId: owner?._id });
+
+    const response = await request(app)
+      .patch(`/api/conversation/${chat._id}/project`)
+      .set('Authorization', `Bearer ${otherToken}`)
+      .send({ projectId: project._id.toString() });
+
+    expect(response.status).toBe(404);
+    expect((await ChatModel.findById(chat._id))?.projectId).toBeNull();
+  });
+
+  it('prevents removing another user’s conversation from its project', async () => {
+    const app = scriptedApp([]);
+    const ownerToken = await register(app, 'remove-owner@example.com');
+    const otherToken = await register(app, 'remove-other@example.com');
+
+    const owner = await UserModel.findOne({ email: 'remove-owner@example.com' });
+    const other = await UserModel.findOne({ email: 'remove-other@example.com' });
+
+    const project = await ProjectModel.create({
+      title: 'Private project',
+      instructions: 'Project-specific instructions.',
+      userId: owner?._id,
+    });
+
+    const chat = await ChatModel.create({
+      userId: owner?._id,
+      projectId: project._id,
+    });
+
+    const response = await request(app)
+      .delete(`/api/conversation/${chat._id}/project`)
+      .set('Authorization', `Bearer ${otherToken}`);
+
+    expect(response.status).toBe(404);
+    expect((await ChatModel.findById(chat._id))?.projectId?.toString())
+      .toBe(project._id.toString());
+  });
+
+
 });

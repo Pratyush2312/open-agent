@@ -35,8 +35,16 @@ export function createApp(deps: {
   const app = express();
   const buildReplyAgent = deps.buildAgent ?? buildAgent;
   const defaultAgent = lazy(() => buildReplyAgent());
-  const getAgent = (disabledTools: readonly string[]) =>
-    disabledTools.length ? buildReplyAgent(undefined, disabledTools) : defaultAgent();
+  const getAgent = (
+    disabledTools: readonly string[],
+    projectInstructions?: string,
+  ) => {
+    if (disabledTools.length || projectInstructions?.trim()) {
+      return buildReplyAgent(undefined, disabledTools, projectInstructions);
+    }
+
+    return defaultAgent();
+  };
   const getTitleAgent = lazy(() => (deps.buildTitleAgent ?? buildTitleAgent)());
   app.use(createRequestId({ logRequests: config.nodeEnv !== 'test' }));
   app.use(helmet());
