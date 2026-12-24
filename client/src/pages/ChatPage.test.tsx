@@ -169,7 +169,8 @@ describe('chat workspace', () => {
     renderChat('/chats/chat-1');
     await waitFor(() => expect(document.title).toBe('Trip to Kyoto · QuietChat'));
 
-    await user.click(screen.getByRole('button', { name: 'Rename Trip to Kyoto' }));
+    await user.click(screen.getByRole('button', { name: 'Options for Trip to Kyoto' }));
+    await user.click(screen.getByRole('button', { name: /^Rename$/ }));
     const titleInput = screen.getByRole('textbox', { name: 'Chat title' });
     await user.clear(titleInput);
     await user.type(titleInput, 'Spring in Kyoto');
