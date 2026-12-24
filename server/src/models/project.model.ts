@@ -1,4 +1,4 @@
-import mongoose, { model, Schema } from "mongoose";
+import { model, Schema } from "mongoose";
 import type { InferSchemaType } from 'mongoose';
 
 const projectSchema = new Schema({

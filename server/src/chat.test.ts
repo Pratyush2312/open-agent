@@ -607,7 +607,7 @@ describe('conversation API', () => {
 
   it('prevents assigning a conversation to another user’s project', async () => {
     const app = scriptedApp([]);
-    const ownerToken = await register(app, 'project-owner@example.com');
+    await register(app, 'project-owner@example.com');
     const otherToken = await register(app, 'project-other@example.com');
 
     const owner = await UserModel.findOne({ email: 'project-owner@example.com' });
@@ -632,7 +632,7 @@ describe('conversation API', () => {
 
   it('prevents assigning another user’s conversation to a project', async () => {
     const app = scriptedApp([]);
-    const ownerToken = await register(app, 'chat-owner@example.com');
+    await register(app, 'chat-owner@example.com');
     const otherToken = await register(app, 'chat-other@example.com');
 
     const owner = await UserModel.findOne({ email: 'chat-owner@example.com' });
@@ -657,11 +657,10 @@ describe('conversation API', () => {
 
   it('prevents removing another user’s conversation from its project', async () => {
     const app = scriptedApp([]);
-    const ownerToken = await register(app, 'remove-owner@example.com');
+    await register(app, 'remove-owner@example.com');
     const otherToken = await register(app, 'remove-other@example.com');
 
     const owner = await UserModel.findOne({ email: 'remove-owner@example.com' });
-    const other = await UserModel.findOne({ email: 'remove-other@example.com' });
 
     const project = await ProjectModel.create({
       title: 'Private project',
