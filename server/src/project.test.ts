@@ -583,7 +583,7 @@ describe('project API', () => {
     });
 
     it('does not create a chat referencing a project deleted concurrently', async () => {
-        const app = createApp();
+        const app = scriptedApp();
         const token = await register(app, 'create-race@example.com');
         const user = await UserModel.findOne({
             email: 'create-race@example.com',
