@@ -16,12 +16,17 @@ const projectSchema = new Schema({
         type: Schema.Types.ObjectId,
         ref: 'User',
         required: true
-    }
+    },
+    assignmentRevision: {
+        type: Number,
+        default: 0,
+        select: false,
+    },
 }, {
     timestamps: true,
     toJSON: {
         transform: (_doc, record) => {
-            const { __v, _id, ...data } = record;
+            const { __v, _id, assignmentRevision, ...data } = record;
             void __v;
             return { data, id: _id.toString() };
         }

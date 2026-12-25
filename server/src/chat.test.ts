@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AIMessage } from '@langchain/core/messages';
-import { MongoMemoryServer } from 'mongodb-memory-server';
+import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import mongoose from 'mongoose';
 import request from 'supertest';
 import { buildAgent } from './agent/agent.js';
@@ -12,7 +12,7 @@ import { UserModel } from './models/user.model.js';
 import { ScriptedModel } from './test/scriptedModel.js';
 import { ProjectModel } from './models/project.model.js';
 
-let mongo: MongoMemoryServer;
+let mongo: MongoMemoryReplSet;
 
 /** Creates an app whose reply and title agents return scripted messages. */
 function scriptedApp(replies: AIMessage[], titles: AIMessage[] = []) {
@@ -37,7 +37,9 @@ function conversationIdFrom(stream: string) {
 
 describe('conversation API', () => {
   beforeAll(async () => {
-    mongo = await MongoMemoryServer.create();
+    mongo = await MongoMemoryReplSet.create({
+      replSet: { count: 1 },
+    });
     await mongoose.connect(mongo.getUri());
   });
 
@@ -686,13 +688,13 @@ describe('conversation API', () => {
     let receivedInstructions: string | undefined;
 
     const instructions = 'Always answer using concise explanations and TypeScript examples.';
-
+    const model=new ScriptedModel([new AIMessage('Understood.')])
     const app = createApp({
       buildAgent: (_model, disabledTools = [], projectInstructions) => {
         receivedInstructions = projectInstructions;
 
         return buildAgent(
-          new ScriptedModel([new AIMessage('Understood.')]),
+          model,
           disabledTools,
           projectInstructions,
         );
@@ -719,11 +721,41 @@ describe('conversation API', () => {
 
     const chatId = conversationIdFrom(response.text);
     const savedChat = await ChatModel.findById(chatId);
-
+    console.log(model.receivedMessages);
     expect(response.status).toBe(200);
     expect(response.text).toContain('event: done');
     expect(receivedInstructions).toBe(instructions);
     expect(savedChat?.projectId?.toString()).toBe(project._id.toString());
+    expect(model.receivedMessages.some((messages) => messages.some(msg => msg.getType() === 'system' && JSON.stringify(msg.content).includes(instructions)))).toBe(true);
+  });
+
+  it('does not include project instructions in a non-project conversation', async () => {
+    const model = new ScriptedModel([new AIMessage('Hello.')]);
+
+    const app = createApp({
+      buildAgent: (_model, disabledTools = [], projectInstructions) =>
+        buildAgent(model, disabledTools, projectInstructions),
+      buildTitleAgent: () => buildTitleAgent(new ScriptedModel([])),
+    });
+
+    const token = await register(app, 'no-project-instructions@example.com');
+
+    const response = await request(app)
+      .post('/api/conversation')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ content: 'Hello.' });
+
+    expect(response.status).toBe(200);
+
+    expect(
+      model.receivedMessages.some((messages) =>
+        messages.some(
+          (message) =>
+            message.getType() === 'system' &&
+            JSON.stringify(message.content).includes('Project instructions:'),
+        ),
+      ),
+    ).toBe(false);
   });
 
   it('limits conversations returned for a project', async () => {

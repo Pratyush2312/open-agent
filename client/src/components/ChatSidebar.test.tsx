@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
@@ -201,3 +201,174 @@ describe('ChatSidebar loading states', () => {
     expect(screen.queryByText('No chats yet')).not.toBeInTheDocument();
   });
 });
+
+describe('ChatSidebar projects', () => {
+  it('renders assigned chats inside their project instead of general history', () => {
+    const project = {
+      id: 'project-1',
+      data: {
+        title: 'Website Redesign',
+        instructions: '',
+        userId: 'user-1',
+        createdAt: '',
+        updatedAt: '',
+      },
+    };
+
+    const chats = [
+      {
+        id: 'chat-1',
+        title: 'Homepage implementation',
+        projectId: 'project-1',
+        updatedAt: new Date().toISOString(),
+      },
+      {
+        id: 'chat-2',
+        title: 'General discussion',
+        updatedAt: new Date().toISOString(),
+      },
+    ];
+
+    render(
+      <MemoryRouter>
+        <ChatSidebar
+          chats={chats}
+          projects={[project]}
+          projectsLoading={false}
+          open={false}
+          collapsed={false}
+          onNewChat={vi.fn()}
+          onRenameChat={vi.fn().mockResolvedValue(undefined)}
+          onSignOut={vi.fn()}
+          onClose={vi.fn()}
+          onCollapse={vi.fn()}
+          onCreateProject={vi.fn().mockResolvedValue(project)}
+          onRenameProject={vi.fn().mockResolvedValue(undefined)}
+          onUpdateProjectInstructions={vi.fn().mockResolvedValue(undefined)}
+          onDeleteProject={vi.fn().mockResolvedValue(undefined)}
+          onAssignChatToProject={vi.fn().mockResolvedValue(undefined)}
+        />
+      </MemoryRouter>,
+    );
+
+   const projectLink = screen.getByRole('link', { name: 'Website Redesign' });
+   const assignedChatLink = screen.getByRole('link', {
+     name: 'Homepage implementation',
+   });
+   const generalChatLink = screen.getByRole('link', {
+     name: 'General discussion',
+   });
+
+   expect(projectLink).toBeInTheDocument();
+   expect(generalChatLink).toBeInTheDocument();
+
+   // The assigned chat must be nested within the project's sidebar section.
+    expect(projectLink.closest('section')).toContainElement(assignedChatLink);
+
+   // The assigned chat must appear only once, not in general history.
+   expect(screen.getAllByRole('link', { name: 'Homepage implementation' })).toHaveLength(1);
+  });
+
+  it('allows an assigned chat to be removed from its project', async () => {
+    const user = userEvent.setup();
+
+    const project = {
+      id: 'project-1',
+      data: {
+        title: 'Website Redesign',
+        instructions: '',
+        userId: 'user-1',
+        createdAt: '',
+        updatedAt: '',
+      },
+    };
+
+    const onAssignChatToProject = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <MemoryRouter>
+        <ChatSidebar
+          chats={[
+            {
+              id: 'chat-1',
+              title: 'Homepage implementation',
+              projectId: 'project-1',
+              updatedAt: new Date().toISOString(),
+            },
+          ]}
+          projects={[project]}
+          projectsLoading={false}
+          open={false}
+          collapsed={false}
+          onNewChat={vi.fn()}
+          onRenameChat={vi.fn().mockResolvedValue(undefined)}
+          onSignOut={vi.fn()}
+          onClose={vi.fn()}
+          onCollapse={vi.fn()}
+          onCreateProject={vi.fn().mockResolvedValue(project)}
+          onRenameProject={vi.fn().mockResolvedValue(undefined)}
+          onUpdateProjectInstructions={vi.fn().mockResolvedValue(undefined)}
+          onDeleteProject={vi.fn().mockResolvedValue(undefined)}
+          onAssignChatToProject={onAssignChatToProject}
+        />
+      </MemoryRouter>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Options for Homepage implementation' }));
+
+    await user.click(screen.getByRole('button', { name: 'Remove from project' }));
+
+    expect(onAssignChatToProject).toHaveBeenCalledWith('chat-1', null);
+  });
+
+  it('allows an unassigned chat to be assigned to a project', async () => {
+    const user = userEvent.setup();
+
+    const project = {
+      id: 'project-1',
+      data: {
+        title: 'Website Redesign',
+        instructions: '',
+        userId: 'user-1',
+        createdAt: '',
+        updatedAt: '',
+      },
+    };
+
+    const onAssignChatToProject = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <MemoryRouter>
+        <ChatSidebar
+          chats={[
+            {
+              id: 'chat-1',
+              title: 'Homepage implementation',
+              updatedAt: new Date().toISOString(),
+            },
+          ]}
+          projects={[project]}
+          projectsLoading={false}
+          open={false}
+          collapsed={false}
+          onNewChat={vi.fn()}
+          onRenameChat={vi.fn().mockResolvedValue(undefined)}
+          onSignOut={vi.fn()}
+          onClose={vi.fn()}
+          onCollapse={vi.fn()}
+          onCreateProject={vi.fn().mockResolvedValue(project)}
+          onRenameProject={vi.fn().mockResolvedValue(undefined)}
+          onUpdateProjectInstructions={vi.fn().mockResolvedValue(undefined)}
+          onDeleteProject={vi.fn().mockResolvedValue(undefined)}
+          onAssignChatToProject={onAssignChatToProject}
+        />
+      </MemoryRouter>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Options for Homepage implementation' }));
+
+    await user.click(screen.getByRole('button', { name: 'Website Redesign' }));
+
+    expect(onAssignChatToProject).toHaveBeenCalledWith('chat-1', 'project-1');
+  });
+})

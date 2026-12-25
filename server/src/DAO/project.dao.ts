@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import { ChatModel } from "../models/chat.model.js";
 import { ProjectModel } from "../models/project.model.js";
 
@@ -47,25 +48,33 @@ export class ProjectDAO {
     }
 
     /**
-     * Deletes a project
-     */
-    /**
- * Deletes a project and unassigns all conversations belonging to it.
- */
+    * Deletes a project and unassigns all conversations belonging to it.
+    */
     async deleteProject(projectId: string, userId: string) {
-        const deletedProject = await ProjectModel.findOneAndDelete({
-            _id: projectId,
-            userId,
-        }).exec();
+        const session = await mongoose.startSession();
 
-        if (!deletedProject) return null;
+        try {
+            const deletedProject = await session.withTransaction(async () => {
+                const project = await ProjectModel.findOneAndDelete({
+                    _id: projectId,
+                    userId,
+                }).session(session).exec();
 
-        await ChatModel.updateMany(
-            { projectId: deletedProject._id, userId },
-            { $set: { projectId: null } }
-        ).exec();
+                if (!project) return null;
 
-        return deletedProject;
+                await ChatModel.updateMany(
+                    { projectId: project._id, userId },
+                    { $set: { projectId: null } },
+                    { session }
+                ).exec();
+
+                return project;
+            });
+
+            return deletedProject ?? null;
+        } finally {
+            await session.endSession();
+        }
     }
 }
 

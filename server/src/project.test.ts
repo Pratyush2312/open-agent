@@ -1,6 +1,6 @@
 
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { MongoMemoryServer } from 'mongodb-memory-server';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import mongoose from 'mongoose';
 import request from 'supertest';
 import { createApp } from './app.js';
@@ -12,7 +12,7 @@ import { ScriptedModel } from './test/scriptedModel.js';
 import { AIMessage } from 'langchain';
 import { buildTitleAgent } from './agent/titleAgent.js';
 
-let mongo: MongoMemoryServer;
+let mongo: MongoMemoryReplSet;
 
 /** Registers a user and returns their access token. */
 async function register(app: ReturnType<typeof createApp>, email: string) {
@@ -31,13 +31,16 @@ function conversationIdFrom(stream: string) {
 
 describe('project API', () => {
     beforeAll(async () => {
-        mongo = await MongoMemoryServer.create();
+        mongo = await MongoMemoryReplSet.create({
+            replSet: { count: 1 },
+        });
         await mongoose.connect(mongo.getUri());
     });
 
     afterEach(async () => {
         await Promise.all([
             ProjectModel.deleteMany({}),
+            ChatModel.deleteMany({}),
             UserModel.deleteMany({}),
         ]);
     });
@@ -413,10 +416,125 @@ describe('project API', () => {
         });
 
         const response = await request(app)
-            .patch(`/api/projects/${project._id}/delete`)
+            .delete(`/api/projects/${project._id}`)
             .set('Authorization', `Bearer ${otherToken}`)
 
         expect(response.status).toBe(404);
         expect(response.body.success).toBe(false);
+    });
+
+    it('rolls back project deletion when conversation unassignment fails', async () => {
+        const app = createApp();
+        const token = await register(app, 'rollback-delete@example.com');
+        const user = await UserModel.findOne({
+            email: 'rollback-delete@example.com',
+        });
+
+        const project = await ProjectModel.create({
+            title: 'Development',
+            instructions: 'Use TypeScript.',
+            userId: user?._id,
+        });
+
+        const chat = await ChatModel.create({
+            userId: user?._id,
+            projectId: project._id,
+        });
+
+        const updateManySpy = vi.spyOn(ChatModel, 'updateMany')
+            .mockImplementationOnce(() => {
+                throw new Error('Simulated unassignment failure');
+            });
+
+        try {
+            const response = await request(app)
+                .delete(`/api/projects/${project._id}`)
+                .set('Authorization', `Bearer ${token}`);
+
+            expect(response.status).toBe(500);
+            expect(await ProjectModel.findById(project._id)).not.toBeNull();
+
+            const unchangedChat = await ChatModel.findById(chat._id);
+            expect(unchangedChat?.projectId?.toString())
+                .toBe(project._id.toString());
+        } finally {
+            updateManySpy.mockRestore();
+        }
+    });
+
+    it('does not leave a chat referencing a project deleted during assignment', async () => {
+        const app = createApp();
+        const token = await register(app, 'race-test@example.com');
+        const user = await UserModel.findOne({
+            email: 'race-test@example.com',
+        });
+
+        const project = await ProjectModel.create({
+            title: 'Concurrent project',
+            instructions: 'Test concurrent operations.',
+            userId: user?._id,
+        });
+
+        const chat = await ChatModel.create({
+            userId: user?._id,
+        });
+
+        const [deleteResponse, assignResponse] = await Promise.all([
+            request(app)
+                .delete(`/api/projects/${project._id}`)
+                .set('Authorization', `Bearer ${token}`),
+
+            request(app)
+                .patch(`/api/conversation/${chat._id}/project`)
+                .set('Authorization', `Bearer ${token}`)
+                .send({ projectId: project._id.toString() }),
+        ]);
+
+        expect(deleteResponse.status).toBe(200);
+        expect([200, 404]).toContain(assignResponse.status);
+
+        expect(await ProjectModel.findById(project._id)).toBeNull();
+
+        const finalChat = await ChatModel.findById(chat._id);
+        expect(finalChat?.projectId ?? null).toBeNull();
+    });
+
+    it('does not create a chat referencing a project deleted concurrently', async () => {
+        const app = createApp();
+        const token = await register(app, 'create-race@example.com');
+        const user = await UserModel.findOne({
+            email: 'create-race@example.com',
+        });
+
+        const project = await ProjectModel.create({
+            title: 'Concurrent project',
+            instructions: 'Test initial chat creation.',
+            userId: user?._id,
+        });
+
+        const [deleteResponse, createResponse] = await Promise.all([
+            request(app)
+                .delete(`/api/projects/${project._id}`)
+                .set('Authorization', `Bearer ${token}`),
+
+            request(app)
+                .post('/api/conversation')
+                .set('Authorization', `Bearer ${token}`)
+                .send({
+                    content: 'Start a project conversation',
+                    projectId: project._id.toString(),
+                }),
+        ]);
+
+        expect(deleteResponse.status).toBe(200);
+        expect([200, 404]).toContain(createResponse.status);
+        expect(await ProjectModel.findById(project._id)).toBeNull();
+
+        const remainingChats = await ChatModel.find({
+            userId: user?._id,
+            projectId: project._id,
+        });
+
+        expect(remainingChats).toHaveLength(0);
     });
 });

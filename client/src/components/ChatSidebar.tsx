@@ -90,7 +90,8 @@ export function ChatSidebar({
     : chats;
 
   const chatGroups = groupChatsByDate(visibleChats, new Date());
-
+  const unassignedChats = visibleChats.filter((chat) => !chat.projectId);
+  const unassignedChatGroups = groupChatsByDate(unassignedChats, new Date());
   function startRename(chat: Chat) {
     setEditingChatId(chat.id);
     setTitleDraft(chat.title || 'New chat');
@@ -216,6 +217,153 @@ export function ChatSidebar({
     } finally {
       setAssigningChatId(null);
     }
+  }
+
+  function renderChat(chat: Chat) {
+    const active = chatId === chat.id;
+    const chatTitle = chat.title || 'New chat';
+
+    if (editingChatId === chat.id) {
+      return (
+        <form key={chat.id} onSubmit={saveRename} className="rounded-card bg-surface p-2">
+          <label className="sr-only" htmlFor={`chat-title-${chat.id}`}>
+            Chat title
+          </label>
+
+          <input
+            id={`chat-title-${chat.id}`}
+            autoFocus
+            maxLength={80}
+            value={titleDraft}
+            onChange={(event) => {
+              setTitleDraft(event.target.value);
+              setRenameError('');
+            }}
+            aria-invalid={renameError ? true : undefined}
+            aria-describedby={renameError ? `chat-title-error-${chat.id}` : undefined}
+            className="h-10 w-full rounded-card bg-field px-3 text-sm"
+          />
+
+          {renameError && (
+            <p id={`chat-title-error-${chat.id}`} role="alert" className="mt-1 px-2 text-xs text-danger">
+              {renameError}
+            </p>
+          )}
+
+          <div className="mt-2 flex justify-end gap-1">
+            <button
+              type="button"
+              disabled={savingRename}
+              onClick={() => setEditingChatId(null)}
+              className="rounded-full px-3 py-1.5 text-xs text-muted hover:bg-hover"
+            >
+              Cancel
+            </button>
+
+            <button
+              type="submit"
+              disabled={savingRename}
+              className="rounded-full bg-accent px-3 py-1.5 text-xs font-medium text-accent-text hover:bg-accent-hover disabled:opacity-60"
+            >
+              {savingRename ? 'Saving…' : 'Save'}
+            </button>
+          </div>
+        </form>
+      );
+    }
+
+    return (
+      <div
+        key={chat.id}
+        className={`group relative flex items-center rounded-lg transition-colors ${
+          active ? 'bg-surface' : 'hover:bg-hover'
+        }`}
+      >
+        <Link
+          to={`/chats/${chat.id}`}
+          onClick={onClose}
+          aria-current={active ? 'page' : undefined}
+          className={`flex min-w-0 flex-1 rounded-lg px-3 py-2.5 ${
+            active ? 'font-medium text-text' : 'text-muted hover:text-text'
+          }`}
+        >
+          <span className="truncate text-sm">{chatTitle}</span>
+        </Link>
+
+        <button
+          type="button"
+          aria-label={`Options for ${chatTitle}`}
+          aria-expanded={openChatMenuId === chat.id}
+          onClick={() => {
+            setOpenChatMenuId((current) => (current === chat.id ? null : chat.id));
+            setChatMenuError('');
+          }}
+          className="mr-1 grid size-8 shrink-0 place-items-center rounded-full text-muted opacity-0 transition-opacity hover:bg-background hover:text-text focus-visible:opacity-100 group-hover:opacity-100"
+        >
+          <Icon name="more-horizontal" className="size-4" />
+        </button>
+
+        {openChatMenuId === chat.id && (
+          <div className="absolute right-2 top-full z-40 mt-1 w-48 rounded-lg border border-border bg-surface p-1 shadow-lg">
+            <button
+              type="button"
+              onClick={() => {
+                startRename(chat);
+                setOpenChatMenuId(null);
+              }}
+              className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-hover"
+            >
+              <Icon name="edit" className="size-4 text-muted" />
+              Rename
+            </button>
+
+            <div className="my-1 border-t border-border" />
+
+            <p className="px-3 py-2 text-xs font-medium text-muted">Move to project</p>
+
+            {projects.length === 0 ? (
+              <p className="px-3 py-2 text-xs text-muted">No projects available</p>
+            ) : (
+              projects.map((project) => (
+                <button
+                  key={project.id}
+                  type="button"
+                  disabled={assigningChatId === chat.id || chat.projectId === project.id}
+                  onClick={() => void moveChat(chat, project.id)}
+                  className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-hover disabled:opacity-50"
+                >
+                  <Icon name="folder" className="size-4 text-muted" />
+                  <span className="min-w-0 flex-1 truncate">{project.data.title}</span>
+                  {chat.projectId === project.id && <Icon name="check" className="size-4 text-accent" />}
+                </button>
+              ))
+            )}
+
+            {chat.projectId && (
+              <>
+                <div className="my-1 border-t border-border" />
+                <button
+                  type="button"
+                  disabled={assigningChatId === chat.id}
+                  onClick={() => void moveChat(chat, null)}
+                  className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-muted hover:bg-hover disabled:opacity-50"
+                >
+                  Remove from project
+                </button>
+              </>
+            )}
+
+            {chatMenuError && (
+              <p role="alert" className="px-3 py-2 text-xs text-danger">
+                {chatMenuError}
+              </p>
+            )}
+
+            {assigningChatId === chat.id && <p className="px-3 py-2 text-xs text-muted">Updating…</p>}
+          </div>
+        )}
+      </div>
+    );
   }
 
   return (
@@ -462,6 +610,9 @@ export function ChatSidebar({
                         )}
                       </div>
                     )}
+                    <div className="ml-5 mt-1 space-y-1 border-l border-border pl-3">
+                      {visibleChats.filter((chat) => chat.projectId === project.id).map(renderChat)}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -469,178 +620,11 @@ export function ChatSidebar({
           </section>
 
           {/* Chat history */}
-          {chatGroups.map((group) => (
+          {unassignedChatGroups.map((group) => (
             <section key={group.heading}>
               <h2 className="mb-2 mt-8 px-4 text-xs font-medium text-muted">{group.heading}</h2>
 
-              <div className="space-y-1">
-                {group.chats.map((chat) => {
-                  const active = chatId === chat.id;
-                  const chatTitle = chat.title || 'New chat';
-
-                  const assignedProject = projects.find((project) => project.id === chat.projectId);
-
-                  if (editingChatId === chat.id) {
-                    return (
-                      <form key={chat.id} onSubmit={saveRename} className="rounded-card bg-surface p-2">
-                        <label className="sr-only" htmlFor={`chat-title-${chat.id}`}>
-                          Chat title
-                        </label>
-
-                        <input
-                          id={`chat-title-${chat.id}`}
-                          autoFocus
-                          maxLength={80}
-                          value={titleDraft}
-                          onChange={(event) => {
-                            setTitleDraft(event.target.value);
-                            setRenameError('');
-                          }}
-                          aria-invalid={renameError ? true : undefined}
-                          aria-describedby={renameError ? `chat-title-error-${chat.id}` : undefined}
-                          className="h-10 w-full rounded-card bg-field px-3 text-sm"
-                        />
-
-                        {renameError && (
-                          <p
-                            id={`chat-title-error-${chat.id}`}
-                            role="alert"
-                            className="mt-1 px-2 text-xs text-danger"
-                          >
-                            {renameError}
-                          </p>
-                        )}
-
-                        <div className="mt-2 flex justify-end gap-1">
-                          <button
-                            type="button"
-                            disabled={savingRename}
-                            onClick={() => setEditingChatId(null)}
-                            className="rounded-full px-3 py-1.5 text-xs text-muted hover:bg-hover"
-                          >
-                            Cancel
-                          </button>
-
-                          <button
-                            type="submit"
-                            disabled={savingRename}
-                            className="rounded-full bg-accent px-3 py-1.5 text-xs font-medium text-accent-text hover:bg-accent-hover disabled:opacity-60"
-                          >
-                            {savingRename ? 'Saving…' : 'Save'}
-                          </button>
-                        </div>
-                      </form>
-                    );
-                  }
-
-                  return (
-                    <div
-                      key={chat.id}
-                      className={`group relative flex items-center rounded-lg transition-colors ${
-                        active ? 'bg-surface' : 'hover:bg-hover'
-                      }`}
-                    >
-                      <Link
-                        to={`/chats/${chat.id}`}
-                        onClick={onClose}
-                        aria-current={active ? 'page' : undefined}
-                        className={`flex min-w-0 flex-1 flex-col gap-1 rounded-lg px-3 py-2.5 ${
-                          active ? 'font-medium text-text' : 'text-muted hover:text-text'
-                        }`}
-                      >
-                        <span className="truncate text-sm">{chatTitle}</span>
-
-                        {assignedProject && (
-                          <span className="flex min-w-0 items-center gap-1 text-xs text-muted">
-                            <Icon name="folder" className="size-3 shrink-0" />
-                            <span className="truncate">{assignedProject.data.title}</span>
-                          </span>
-                        )}
-                      </Link>
-
-                      <button
-                        type="button"
-                        aria-label={`Options for ${chatTitle}`}
-                        aria-expanded={openChatMenuId === chat.id}
-                        onClick={() => {
-                          setOpenChatMenuId((current) => (current === chat.id ? null : chat.id));
-                          setChatMenuError('');
-                        }}
-                        className="mr-1 grid size-8 shrink-0 place-items-center rounded-full text-muted opacity-0 transition-opacity hover:bg-background hover:text-text focus-visible:opacity-100 group-hover:opacity-100"
-                      >
-                        <Icon name="more-horizontal" className="size-4" />
-                      </button>
-
-                      {openChatMenuId === chat.id && (
-                        <div className="absolute right-2 top-full z-40 mt-1 w-48 rounded-lg border border-border bg-surface p-1 shadow-lg">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              startRename(chat);
-                              setOpenChatMenuId(null);
-                            }}
-                            className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-hover"
-                          >
-                            <Icon name="edit" className="size-4 text-muted" />
-                            Rename
-                          </button>
-
-                          <div className="my-1 border-t border-border" />
-
-                          <p className="px-3 py-2 text-xs font-medium text-muted">Move to project</p>
-
-                          {projects.length === 0 ? (
-                            <p className="px-3 py-2 text-xs text-muted">No projects available</p>
-                          ) : (
-                            projects.map((project) => (
-                              <button
-                                key={project.id}
-                                type="button"
-                                disabled={assigningChatId === chat.id || chat.projectId === project.id}
-                                onClick={() => void moveChat(chat, project.id)}
-                                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-hover disabled:opacity-50"
-                              >
-                                <Icon name="folder" className="size-4 text-muted" />
-
-                                <span className="min-w-0 flex-1 truncate">{project.data.title}</span>
-
-                                {chat.projectId === project.id && (
-                                  <Icon name="check" className="size-4 text-accent" />
-                                )}
-                              </button>
-                            ))
-                          )}
-
-                          {chat.projectId && (
-                            <>
-                              <div className="my-1 border-t border-border" />
-
-                              <button
-                                type="button"
-                                disabled={assigningChatId === chat.id}
-                                onClick={() => void moveChat(chat, null)}
-                                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-muted hover:bg-hover disabled:opacity-50"
-                              >
-                                Remove from project
-                              </button>
-                            </>
-                          )}
-
-                          {chatMenuError && (
-                            <p role="alert" className="px-3 py-2 text-xs text-danger">
-                              {chatMenuError}
-                            </p>
-                          )}
-
-                          {assigningChatId === chat.id && (
-                            <p className="px-3 py-2 text-xs text-muted">Updating…</p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+              <div className="space-y-1">{group.chats.map(renderChat)}</div>
             </section>
           ))}
 

@@ -134,6 +134,11 @@ export class ChatController {
     // Build the agent before creating a chat so configuration errors leave no empty conversation.
     const agent = this.getAgent(disabledTools, projectInstructions);
     const chat = existing ?? await this.chats.create(userId, disabledTools, projectId);
+
+    if (!chat) {
+      throw new AppError(404, 'PROJECT_NOT_FOUND', 'Project not found');
+    }
+
     const chatId = chat._id.toString();
 
     await this.messages.create({ chatId, userId, role: 'user', content });

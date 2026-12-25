@@ -1,4 +1,6 @@
+import mongoose from 'mongoose';
 import { ChatModel } from '../models/chat.model.js';
+import { ProjectModel } from '../models/project.model.js';
 
 /** Provides chat persistence scoped to its owner. */
 export class ChatDAO {
@@ -8,11 +10,41 @@ export class ChatDAO {
     disabledTools: readonly string[] = [],
     projectId?: string,
   ) {
-    return ChatModel.create({
-      userId,
-      disabledTools: [...disabledTools],
-      ...(projectId ? { projectId } : {}),
-    });
+    if (!projectId) {
+      return ChatModel.create({
+        userId,
+        disabledTools: [...disabledTools],
+      });
+    }
+
+    const session = await mongoose.startSession();
+
+    try {
+      const chat = await session.withTransaction(async () => {
+        const project = await ProjectModel.findOneAndUpdate(
+          { _id: projectId, userId },
+          { $inc: { assignmentRevision: 1 } },
+          { new: true, session },
+        ).exec();
+
+        if (!project) return null;
+
+        const [createdChat] = await ChatModel.create(
+          [{
+            userId,
+            disabledTools: [...disabledTools],
+            projectId: project._id,
+          }],
+          { session },
+        );
+
+        return createdChat;
+      });
+
+      return chat ?? null;
+    } finally {
+      await session.endSession();
+    }
   }
 
   /** Lists a user's newest chats first, capped at fifty. */
@@ -70,11 +102,30 @@ export class ChatDAO {
     projectId: string,
     userId: string
   ) {
-    return ChatModel.findOneAndUpdate(
-      { _id: chatId, userId },
-      { $set: { projectId } },
-      { new: true, runValidators: true }
-    ).exec();
+    const session = await mongoose.startSession();
+
+    try {
+      const conversation = await session.withTransaction(async () => {
+        // Write to the project document to coordinate with deletion.
+        const project = await ProjectModel.findOneAndUpdate(
+          { _id: projectId, userId },
+          { $inc: { assignmentRevision: 1 } },
+          { new: true, session }
+        ).exec();
+
+        if (!project) return null;
+
+        return ChatModel.findOneAndUpdate(
+          { _id: chatId, userId },
+          { $set: { projectId: project._id } },
+          { new: true, runValidators: true, session }
+        ).exec();
+      });
+
+      return conversation ?? null;
+    } finally {
+      await session.endSession();
+    }
   }
 
   /**
