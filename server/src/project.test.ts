@@ -526,6 +526,10 @@ describe('project API', () => {
                 }),
         ]);
 
+        console.log('Delete response:', deleteResponse.status, deleteResponse.body);
+        console.log('Create response:', createResponse.status, createResponse.body);
+        console.log('Create response text:', createResponse.text);
+
         expect(deleteResponse.status).toBe(200);
         expect([200, 404]).toContain(createResponse.status);
         expect(await ProjectModel.findById(project._id)).toBeNull();
