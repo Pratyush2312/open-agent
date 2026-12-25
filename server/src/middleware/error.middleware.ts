@@ -40,4 +40,7 @@ export const errorMiddleware: ErrorRequestHandler = (error, _req, res, _next) =>
     return;
   }
   sendError(res, 500, 'INTERNAL_ERROR', 'Something went wrong');
+  if (process.env.NODE_ENV === 'test') {
+    console.error('Unhandled test error:', error);
+  }
 };
