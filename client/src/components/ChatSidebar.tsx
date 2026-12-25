@@ -89,7 +89,6 @@ export function ChatSidebar({
     ? chats.filter((chat) => (chat.title || 'New chat').toLowerCase().includes(search))
     : chats;
 
-  const chatGroups = groupChatsByDate(visibleChats, new Date());
   const unassignedChats = visibleChats.filter((chat) => !chat.projectId);
   const unassignedChatGroups = groupChatsByDate(unassignedChats, new Date());
   function startRename(chat: Chat) {

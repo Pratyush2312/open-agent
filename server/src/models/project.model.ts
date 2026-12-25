@@ -26,8 +26,9 @@ const projectSchema = new Schema({
     timestamps: true,
     toJSON: {
         transform: (_doc, record) => {
-            const { __v, _id, assignmentRevision, ...data } = record;
+            const { __v, _id, assignmentRevision: _assignmentRevision, ...data } = record;
             void __v;
+            void _assignmentRevision;
             return { data, id: _id.toString() };
         }
     },
