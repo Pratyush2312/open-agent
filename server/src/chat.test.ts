@@ -721,7 +721,6 @@ describe('conversation API', () => {
 
     const chatId = conversationIdFrom(response.text);
     const savedChat = await ChatModel.findById(chatId);
-    console.log(model.receivedMessages);
     expect(response.status).toBe(200);
     expect(response.text).toContain('event: done');
     expect(receivedInstructions).toBe(instructions);
