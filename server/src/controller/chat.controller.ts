@@ -42,19 +42,41 @@ export class ChatController {
 
   /** Lists all conversations belonging to a project owned by the signed-in user. */
   listByProject: RequestHandler = async (req, res) => {
-    const { projectId, limit: requestedLimit } = matchedData<{
-      projectId: string;
-      limit?: number;
-    }>(req);
+    const { projectId, page: requestedPage, limit: requestedLimit } =
+      matchedData<{
+        projectId: string;
+        page?: number;
+        limit?: number;
+      }>(req);
 
-    const limit = Math.min(requestedLimit ?? 20, 100);
+    const page = Math.max(1, requestedPage ?? 1);
+    const limit = Math.min(100, Math.max(1, requestedLimit ?? 20));
+
     const userId = req.userId!;
+
     const project = await this.projects.findProjectById(projectId, userId);
+
     if (!project) {
       throw new AppError(404, 'PROJECT_NOT_FOUND', 'Project not found');
     }
-    const conversations = await this.chats.listByProject(projectId, userId, limit);
-    sendSuccess(res, 200, 'Project conversations retrieved', { conversations });
+
+    const { conversations, total } = await this.chats.listByProject(
+      projectId,
+      userId,
+      page,
+      limit,
+    );
+
+    sendSuccess(res, 200, 'Project conversations retrieved', {
+      conversations,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+        hasMore: page * limit < total,
+      },
+    });
   };
 
   /** Returns a conversation only when it belongs to the signed-in user. */

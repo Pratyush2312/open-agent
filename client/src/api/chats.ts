@@ -14,6 +14,17 @@ export type Message = {
   usage?: TokenUsage;
 };
 
+export interface ProjectChatsResponse {
+  conversations: Chat[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+    hasMore: boolean;
+  };
+}
+
 export async function listChats(): Promise<Chat[]> {
   return (await request<{ conversations: Chat[] }>('/conversation')).conversations;
 }
@@ -26,10 +37,15 @@ export async function listMessages(chatId: string): Promise<Message[]> {
   return (await request<{ messages: Message[] }>(`/conversation/${chatId}/messages`)).messages;
 }
 
-export async function listProjectChats(projectId: string): Promise<Chat[]> {
-  return (
-    await request<{ conversations: Chat[] }>(`/conversation/project/${projectId}`)
-  ).conversations;
+
+export async function listProjectChats(
+  projectId: string,
+  page = 1,
+  limit = 20,
+): Promise<ProjectChatsResponse> {
+  return request<ProjectChatsResponse>(
+    `/conversation/project/${projectId}?page=${page}&limit=${limit}`,
+  );
 }
 
 export async function updateChatTools(chatId: string, disabledTools: string[]): Promise<Chat> {

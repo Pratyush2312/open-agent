@@ -285,6 +285,74 @@ describe('project API', () => {
         expect(updatedChat?.projectId).toBeNull();
     });
 
+    it('paginates project conversations without missing or duplicating chats', async () => {
+        const app = createApp();
+        const token = await register(app, 'paginate-project@example.com');
+
+        const user = await UserModel.findOne({
+            email: 'paginate-project@example.com',
+        });
+
+        const project = await ProjectModel.create({
+            title: 'Large project',
+            instructions: 'Test project chat pagination.',
+            userId: user?._id,
+        });
+
+        await ChatModel.create(
+            Array.from({ length: 25 }, () => ({
+                userId: user?._id,
+                projectId: project._id,
+            })),
+        );
+
+        const firstPage = await request(app)
+            .get(`/api/conversation/project/${project._id}?page=1&limit=20`)
+            .set('Authorization', `Bearer ${token}`);
+
+        const secondPage = await request(app)
+            .get(`/api/conversation/project/${project._id}?page=2&limit=20`)
+            .set('Authorization', `Bearer ${token}`);
+
+        expect(firstPage.status).toBe(200);
+        expect(secondPage.status).toBe(200);
+
+        const firstConversations = firstPage.body.data.conversations;
+        const secondConversations = secondPage.body.data.conversations;
+
+        expect(firstConversations).toHaveLength(20);
+        expect(secondConversations).toHaveLength(5);
+
+        const firstPagination = firstPage.body.data.pagination;
+        const secondPagination = secondPage.body.data.pagination;
+
+        expect(firstPagination).toEqual({
+            page: 1,
+            limit: 20,
+            total: 25,
+            totalPages: 2,
+            hasMore: true,
+        });
+
+        expect(secondPagination).toEqual({
+            page: 2,
+            limit: 20,
+            total: 25,
+            totalPages: 2,
+            hasMore: false,
+        });
+
+        const firstIds = firstConversations.map((chat: { id: string }) => chat.id);
+        const secondIds = secondConversations.map((chat: { id: string }) => chat.id);
+
+        expect(new Set(firstIds).size).toBe(20);
+        expect(new Set(secondIds).size).toBe(5);
+
+        expect(firstIds.filter((id: string) => secondIds.includes(id))).toHaveLength(0);
+
+        expect(new Set([...firstIds, ...secondIds]).size).toBe(25);
+    });
+
     it('applies updated project instructions to the very next message in an existing conversation', async () => {
         const receivedInstructions: string[] = [];
 
@@ -527,29 +595,70 @@ describe('project API', () => {
             userId: user?._id,
         });
 
-        const [deleteResponse, createResponse] = await Promise.all([
-            request(app)
-                .delete(`/api/projects/${project._id}`)
-                .set('Authorization', `Bearer ${token}`),
+        let signalCreateReachedProjectUpdate!: () => void;
+        let releaseCreateProjectUpdate!: () => void;
 
-            request(app)
+        const createReachedProjectUpdate = new Promise<void>((resolve) => {
+            signalCreateReachedProjectUpdate = resolve;
+        });
+
+        const allowCreateProjectUpdate = new Promise<void>((resolve) => {
+            releaseCreateProjectUpdate = resolve;
+        });
+
+        const projectUpdateSpy = vi.spyOn(ProjectModel, 'findOneAndUpdate');
+
+        projectUpdateSpy.mockImplementationOnce(() => {
+            signalCreateReachedProjectUpdate();
+
+            return {
+                exec: async () => {
+                    await allowCreateProjectUpdate;
+                    return null;
+                },
+            } as ReturnType<typeof ProjectModel.findOneAndUpdate>;
+        });
+
+        try {
+            // Start creation and wait until it reaches the project update.
+            const createRequest = request(app)
                 .post('/api/conversation')
                 .set('Authorization', `Bearer ${token}`)
                 .send({
                     content: 'Start a project conversation',
                     projectId: project._id.toString(),
-                }),
-        ]);
+                });
 
-        console.log('Delete response:', deleteResponse.status, deleteResponse.body);
-        console.log('Create response:', createResponse.status, createResponse.body);
-        console.log('Create response text:', createResponse.text);
+            const createResponsePromise = createRequest.then((response) => response);
 
-        const remainingChats = await ChatModel.find({
-            userId: user?._id,
-            projectId: project._id,
-        });
+            await createReachedProjectUpdate;
 
-        expect(remainingChats).toHaveLength(0);
+            // Delete the project while creation is paused.
+            const deleteResponse = await request(app)
+                .delete(`/api/projects/${project._id}`)
+                .set('Authorization', `Bearer ${token}`);
+
+            expect(deleteResponse.status).toBe(200);
+
+            // Let the creation operation continue.
+            releaseCreateProjectUpdate();
+
+            const createResponse = await createResponsePromise;
+
+            expect(createResponse.status).toBe(404);
+            expect(projectUpdateSpy).toHaveBeenCalledOnce();
+
+            expect(await ProjectModel.findById(project._id)).toBeNull();
+
+            const remainingChats = await ChatModel.find({
+                userId: user?._id,
+                projectId: project._id,
+            });
+
+            expect(remainingChats).toHaveLength(0);
+        } finally {
+            releaseCreateProjectUpdate();
+            projectUpdateSpy.mockRestore();
+        }
     });
 });

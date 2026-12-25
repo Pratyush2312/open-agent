@@ -140,17 +140,27 @@ export class ChatDAO {
   }
 
   /**
-   * Lists chats belonging to a specific project and user.
-   */
+  * Lists a paginated set of chats belonging to a specific project and user.
+  */
   async listByProject(
     projectId: string,
     userId: string,
+    page: number,
     limit: number,
   ) {
-    return ChatModel.find({ projectId, userId })
-      .sort({ updatedAt: -1 })
-      .limit(limit)
-      .exec();
+    const filter = { projectId, userId };
+
+    const [conversations, total] = await Promise.all([
+      ChatModel.find(filter)
+        .sort({ updatedAt: -1, _id: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .exec(),
+
+      ChatModel.countDocuments(filter).exec(),
+    ]);
+
+    return { conversations, total };
   }
 
   /**
