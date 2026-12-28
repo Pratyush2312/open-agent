@@ -381,7 +381,6 @@ export function ChatPage() {
       document.title = 'QuietChat';
     };
   }, [activeTitle]);
-
   const markResponseDone = useBackgroundDoneTitle(activeTitle);
 
   // The server creates a conversation with the first message.
@@ -589,7 +588,6 @@ export function ChatPage() {
     setActiveTools([]);
     setBusy(true);
     resetAutoScroll();
-
     setMessages((current) => [
       ...current,
       { id: crypto.randomUUID(), role: 'user', content },
@@ -626,7 +624,6 @@ export function ChatPage() {
         setError(
           reason instanceof ApiError ? reason.message : 'The assistant could not reply. Please try again.',
         );
-
         setMessages((current) => current.filter((message) => message.id !== 'assistant-pending'));
       }
     } finally {
@@ -825,7 +822,6 @@ export function ChatPage() {
         refreshChat(sentChatId);
         return;
       }
-
       setChats((current) => [
         {
           id: event.conversationId,
@@ -836,7 +832,6 @@ export function ChatPage() {
         },
         ...current.filter((chat) => chat.id !== event.conversationId),
       ]);
-
       refreshChat(event.conversationId);
 
       if (!responseIsVisible) return;

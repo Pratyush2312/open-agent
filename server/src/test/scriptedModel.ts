@@ -36,7 +36,6 @@ export class ScriptedModel extends BaseChatModel {
 
     this.nextResponse += 1;
     await this.beforeGenerate?.(responseIndex);
-
     return {
       generations: [
         {

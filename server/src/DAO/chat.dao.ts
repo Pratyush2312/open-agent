@@ -229,6 +229,7 @@ export class ChatDAO {
       .limit(limit)
       .exec();
   }
+
 }
 
 /** Shared chat persistence adapter. */

@@ -1,3 +1,4 @@
+
 import cookieParser from 'cookie-parser';
 import express from 'express';
 import helmet from 'helmet';
@@ -9,6 +10,7 @@ import { config } from './config/env.js';
 import { authController as defaultAuthController } from './controller/auth.controller.js';
 import { ChatController } from './controller/chat.controller.js';
 import type { AuthController } from './controller/auth.controller.js';
+import { ProjectController } from './controller/project.controller.js';
 import { ToolController } from './controller/tool.controller.js';
 import {
   AUTH_RATE_LIMIT,
@@ -21,19 +23,16 @@ import { notFoundMiddleware } from './middleware/notFound.middleware.js';
 import { createRequestId } from './middleware/requestId.middleware.js';
 import { createAuthRouter } from './routes/auth.routes.js';
 import { createChatRouter } from './routes/chat.routes.js';
-import { createToolRouter } from './routes/tool.routes.js';
-import { sendError, sendSuccess } from './utils/apiResponse.js';
-import { tools } from './agent/toolRegistry.js';
 import { createProjectRouter } from './routes/project.routes.js';
-import { ProjectController } from './controller/project.controller.js';
+import { createToolRouter } from './routes/tool.routes.js';
+import { tools } from './agent/toolRegistry.js';
+import { sendError, sendSuccess } from './utils/apiResponse.js';
 
 /** Builds a value on first use, so the server starts before any LLM is needed. */
 function lazy<T>(create: () => T): () => T {
   let value: T | undefined;
   return () => (value ??= create());
 }
-
-/** Builds the Express application without opening a database connection or listening. */
 
 /** Builds the Express application without opening a database connection or listening. */
 export function createApp(deps: {
@@ -45,14 +44,13 @@ export function createApp(deps: {
 } = {}) {
   const app = express();
 
-  // Only the explicitly configured proxies are trusted; by default forwarding
-  // headers are ignored, so clients cannot spoof their rate-limit identity.
+  // Only explicitly configured proxies are trusted.
   app.set('trust proxy', deps.trustedProxies ?? config.trustedProxies);
 
   const buildReplyAgent = deps.buildAgent ?? buildAgent;
   const defaultAgent = lazy(() => buildReplyAgent());
 
-  // Custom settings get their own agent for that reply, so the shared default agent never changes.
+  // Custom settings get their own agent for that reply.
   const getAgent = (
     disabledTools: readonly string[],
     style: ResponseStyle = DEFAULT_RESPONSE_STYLE,
@@ -74,7 +72,7 @@ export function createApp(deps: {
   app.use(createRequestId({ logRequests: config.nodeEnv !== 'test' }));
   app.use(helmet());
 
-  // Registered before the rate limiter, so health checks are never limited.
+  // Health checks are deliberately excluded from API rate limiting.
   app.get('/api/health', (_req, res) => {
     if (mongoose.connection.readyState !== mongoose.STATES.connected) {
       return sendError(res, 503, 'DATABASE_UNAVAILABLE', 'Service is temporarily unavailable');
@@ -83,9 +81,7 @@ export function createApp(deps: {
     return sendSuccess(res, 200, 'Service is healthy', { status: 'ok' });
   });
 
-  // Rate limiting runs before JSON parsing, so oversized or malformed bodies
-  // still count against the quota. Costly generation and auth routes have
-  // separate, tighter quotas in addition to the general API quota.
+  // Apply rate limiting before parsing request bodies or mounting API routers.
   if (deps.rateLimitStore) {
     const store = deps.rateLimitStore;
 
