@@ -357,12 +357,13 @@ describe('project API', () => {
         const receivedInstructions: string[] = [];
 
         const app = createApp({
-            buildAgent: (_model, disabledTools = [], projectInstructions) => {
+            buildAgent: (_model, disabledTools = [], style, projectInstructions) => {
                 receivedInstructions.push(projectInstructions ?? '');
 
                 return buildAgent(
-                    new ScriptedModel([new AIMessage('Reply.')]),
+                    new ScriptedModel([new AIMessage('Understood.')]),
                     disabledTools,
+                    style,
                     projectInstructions,
                 );
             },

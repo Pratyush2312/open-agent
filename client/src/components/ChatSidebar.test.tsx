@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
@@ -6,8 +6,16 @@ import { ChatSidebar } from './ChatSidebar.tsx';
 
 describe('ChatSidebar search', () => {
   const chats = [
-    { id: 'chat-1', title: 'Trip to Kyoto', updatedAt: new Date(2026, 11, 21, 10, 0).toISOString() },
-    { id: 'chat-2', title: 'Team time zones', updatedAt: new Date(2026, 11, 21, 9, 0).toISOString() },
+    {
+      id: 'chat-1',
+      title: 'Trip to Kyoto',
+      updatedAt: new Date(2026, 11, 21, 10, 0).toISOString(),
+    },
+    {
+      id: 'chat-2',
+      title: 'Team time zones',
+      updatedAt: new Date(2026, 11, 21, 9, 0).toISOString(),
+    },
   ];
 
   function renderSidebar() {
@@ -21,6 +29,7 @@ describe('ChatSidebar search', () => {
           collapsed={false}
           onNewChat={vi.fn()}
           onRenameChat={vi.fn().mockResolvedValue(undefined)}
+          onPinChat={vi.fn().mockResolvedValue(undefined)}
           onSignOut={vi.fn()}
           onClose={vi.fn()}
           onCollapse={vi.fn()}
@@ -56,9 +65,13 @@ describe('ChatSidebar search', () => {
   it('restores all chats when the search is cleared', async () => {
     const user = userEvent.setup();
     renderSidebar();
-    const search = screen.getByRole('searchbox', { name: 'Search chats' });
+
+    const search = screen.getByRole('searchbox', {
+      name: 'Search chats',
+    });
 
     await user.type(search, 'kyoto');
+
     expect(screen.queryByRole('link', { name: 'Team time zones' })).not.toBeInTheDocument();
 
     await user.clear(search);
@@ -77,25 +90,74 @@ describe('ChatSidebar search', () => {
     expect(screen.queryByRole('link', { name: 'Trip to Kyoto' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Team time zones' })).not.toBeInTheDocument();
   });
+
+  it('includes pinned chats in search results', async () => {
+    const user = userEvent.setup();
+
+    render(
+      <MemoryRouter>
+        <ChatSidebar
+          chats={[
+            {
+              id: 'pinned-1',
+              title: 'Pinned Kyoto trip',
+              pinnedAt: new Date(2026, 11, 21, 10, 0).toISOString(),
+            },
+            { id: 'chat-2', title: 'Team time zones' },
+          ]}
+          projects={[]}
+          projectsLoading={false}
+          open={false}
+          collapsed={false}
+          onNewChat={vi.fn()}
+          onRenameChat={vi.fn().mockResolvedValue(undefined)}
+          onPinChat={vi.fn().mockResolvedValue(undefined)}
+          onSignOut={vi.fn()}
+          onClose={vi.fn()}
+          onCollapse={vi.fn()}
+          onCreateProject={vi.fn().mockResolvedValue({})}
+          onRenameProject={vi.fn().mockResolvedValue(undefined)}
+          onUpdateProjectInstructions={vi.fn().mockResolvedValue(undefined)}
+          onDeleteProject={vi.fn().mockResolvedValue(undefined)}
+          onAssignChatToProject={vi.fn().mockResolvedValue(undefined)}
+        />
+      </MemoryRouter>,
+    );
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search chats' }), 'kyoto');
+
+    expect(screen.getByRole('link', { name: 'Pinned Kyoto trip' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Team time zones' })).not.toBeInTheDocument();
+  });
 });
 
 describe('ChatSidebar date groups', () => {
   it('groups chats under date headings and keeps the active chat reachable by keyboard', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
+
     try {
       vi.setSystemTime(new Date(2026, 11, 21, 12, 0));
       const user = userEvent.setup();
+
       render(
         <MemoryRouter>
           <ChatSidebar
             chats={[
-              { id: 'today', title: 'Today chat', updatedAt: new Date(2026, 11, 21, 9, 0).toISOString() },
+              {
+                id: 'today',
+                title: 'Today chat',
+                updatedAt: new Date(2026, 11, 21, 9, 0).toISOString(),
+              },
               {
                 id: 'yesterday',
                 title: 'Yesterday chat',
                 updatedAt: new Date(2026, 11, 20, 9, 0).toISOString(),
               },
-              { id: 'older', title: 'Older chat', updatedAt: new Date(2025, 10, 15, 9, 0).toISOString() },
+              {
+                id: 'older',
+                title: 'Older chat',
+                updatedAt: new Date(2025, 10, 15, 9, 0).toISOString(),
+              },
               { id: 'legacy', title: 'Legacy chat' },
             ]}
             projects={[]}
@@ -105,23 +167,15 @@ describe('ChatSidebar date groups', () => {
             collapsed={false}
             onNewChat={vi.fn()}
             onRenameChat={vi.fn().mockResolvedValue(undefined)}
+            onPinChat={vi.fn().mockResolvedValue(undefined)}
             onSignOut={vi.fn()}
             onClose={vi.fn()}
             onCollapse={vi.fn()}
-            onCreateProject={vi.fn(async () => ({
-              id: 'project-1',
-              data: {
-                title: 'Test project',
-                instructions: '',
-                userId: 'user-1',
-                createdAt: '',
-                updatedAt: '',
-              },
-            }))}
-            onRenameProject={vi.fn(async () => undefined)}
-            onUpdateProjectInstructions={vi.fn(async () => undefined)}
-            onDeleteProject={vi.fn(async () => undefined)}
-            onAssignChatToProject={vi.fn(async () => undefined)}
+            onCreateProject={vi.fn().mockResolvedValue({})}
+            onRenameProject={vi.fn().mockResolvedValue(undefined)}
+            onUpdateProjectInstructions={vi.fn().mockResolvedValue(undefined)}
+            onDeleteProject={vi.fn().mockResolvedValue(undefined)}
+            onAssignChatToProject={vi.fn().mockResolvedValue(undefined)}
           />
         </MemoryRouter>,
       );
@@ -132,15 +186,177 @@ describe('ChatSidebar date groups', () => {
       expect(screen.getByRole('heading', { name: 'Unknown date' })).toBeInTheDocument();
       expect(screen.queryByRole('heading', { name: 'Previous 7 days' })).not.toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Legacy chat' })).toBeInTheDocument();
+
       const activeChat = screen.getByRole('link', { name: 'Today chat' });
       expect(activeChat).toHaveAttribute('aria-current', 'page');
+
       for (let index = 0; index < 10 && document.activeElement !== activeChat; index += 1) {
         await user.tab();
       }
+
       expect(activeChat).toHaveFocus();
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('ChatSidebar pinning', () => {
+  it('displays pinned chats above date groups, most recently pinned first', () => {
+    render(
+      <MemoryRouter>
+        <ChatSidebar
+          chats={[
+            {
+              id: 'chat-1',
+              title: 'First pinned',
+              pinnedAt: new Date(2026, 11, 20).toISOString(),
+            },
+            {
+              id: 'chat-2',
+              title: 'Recently pinned',
+              pinnedAt: new Date(2026, 11, 21).toISOString(),
+            },
+            {
+              id: 'chat-3',
+              title: 'Regular chat',
+              updatedAt: new Date(2026, 11, 21).toISOString(),
+            },
+          ]}
+          projects={[]}
+          projectsLoading={false}
+          open={false}
+          collapsed={false}
+          onNewChat={vi.fn()}
+          onRenameChat={vi.fn().mockResolvedValue(undefined)}
+          onPinChat={vi.fn().mockResolvedValue(undefined)}
+          onSignOut={vi.fn()}
+          onClose={vi.fn()}
+          onCollapse={vi.fn()}
+          onCreateProject={vi.fn().mockResolvedValue({})}
+          onRenameProject={vi.fn().mockResolvedValue(undefined)}
+          onUpdateProjectInstructions={vi.fn().mockResolvedValue(undefined)}
+          onDeleteProject={vi.fn().mockResolvedValue(undefined)}
+          onAssignChatToProject={vi.fn().mockResolvedValue(undefined)}
+        />
+      </MemoryRouter>,
+    );
+
+    const pinnedSection = screen.getByRole('heading', { name: 'Pinned' }).closest('section');
+
+    expect(pinnedSection).not.toBeNull();
+
+    const pinnedLinks = within(pinnedSection!).getAllByRole('link');
+
+    expect(pinnedLinks.map((link) => link.textContent)).toEqual(['Recently pinned', 'First pinned']);
+
+    const regularChat = screen.getByRole('link', { name: 'Regular chat' });
+
+    expect(
+      pinnedSection!.compareDocumentPosition(regularChat) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('pins an unpinned chat when the pin button is clicked', async () => {
+    const user = userEvent.setup();
+    const onPinChat = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <MemoryRouter>
+        <ChatSidebar
+          chats={[{ id: 'chat-1', title: 'Trip to Kyoto' }]}
+          projects={[]}
+          projectsLoading={false}
+          open={false}
+          collapsed={false}
+          onNewChat={vi.fn()}
+          onRenameChat={vi.fn().mockResolvedValue(undefined)}
+          onPinChat={onPinChat}
+          onSignOut={vi.fn()}
+          onClose={vi.fn()}
+          onCollapse={vi.fn()}
+          onCreateProject={vi.fn().mockResolvedValue({})}
+          onRenameProject={vi.fn().mockResolvedValue(undefined)}
+          onUpdateProjectInstructions={vi.fn().mockResolvedValue(undefined)}
+          onDeleteProject={vi.fn().mockResolvedValue(undefined)}
+          onAssignChatToProject={vi.fn().mockResolvedValue(undefined)}
+        />
+      </MemoryRouter>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Pin Trip to Kyoto' }));
+
+    expect(onPinChat).toHaveBeenCalledExactlyOnceWith('chat-1', true);
+  });
+
+  it('unpins an already pinned chat when the unpin button is clicked', async () => {
+    const user = userEvent.setup();
+    const onPinChat = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <MemoryRouter>
+        <ChatSidebar
+          chats={[
+            {
+              id: 'chat-1',
+              title: 'Trip to Kyoto',
+              pinnedAt: new Date(2026, 11, 21).toISOString(),
+            },
+          ]}
+          projects={[]}
+          projectsLoading={false}
+          open={false}
+          collapsed={false}
+          onNewChat={vi.fn()}
+          onRenameChat={vi.fn().mockResolvedValue(undefined)}
+          onPinChat={onPinChat}
+          onSignOut={vi.fn()}
+          onClose={vi.fn()}
+          onCollapse={vi.fn()}
+          onCreateProject={vi.fn().mockResolvedValue({})}
+          onRenameProject={vi.fn().mockResolvedValue(undefined)}
+          onUpdateProjectInstructions={vi.fn().mockResolvedValue(undefined)}
+          onDeleteProject={vi.fn().mockResolvedValue(undefined)}
+          onAssignChatToProject={vi.fn().mockResolvedValue(undefined)}
+        />
+      </MemoryRouter>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Unpin Trip to Kyoto' }));
+
+    expect(onPinChat).toHaveBeenCalledExactlyOnceWith('chat-1', false);
+  });
+
+  it('displays an error when pinning fails', async () => {
+    const user = userEvent.setup();
+    const onPinChat = vi.fn().mockRejectedValue(new Error('Pin operation failed'));
+
+    render(
+      <MemoryRouter>
+        <ChatSidebar
+          chats={[{ id: 'chat-1', title: 'Trip to Kyoto' }]}
+          projects={[]}
+          projectsLoading={false}
+          open={false}
+          collapsed={false}
+          onNewChat={vi.fn()}
+          onRenameChat={vi.fn().mockResolvedValue(undefined)}
+          onPinChat={onPinChat}
+          onSignOut={vi.fn()}
+          onClose={vi.fn()}
+          onCollapse={vi.fn()}
+          onCreateProject={vi.fn().mockResolvedValue({})}
+          onRenameProject={vi.fn().mockResolvedValue(undefined)}
+          onUpdateProjectInstructions={vi.fn().mockResolvedValue(undefined)}
+          onDeleteProject={vi.fn().mockResolvedValue(undefined)}
+          onAssignChatToProject={vi.fn().mockResolvedValue(undefined)}
+        />
+      </MemoryRouter>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Pin Trip to Kyoto' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Pin operation failed');
   });
 });
 
@@ -158,6 +374,7 @@ describe('ChatSidebar loading states', () => {
           collapsed={false}
           onNewChat={vi.fn()}
           onRenameChat={vi.fn().mockResolvedValue(undefined)}
+          onPinChat={vi.fn().mockResolvedValue(undefined)}
           onSignOut={vi.fn()}
           onClose={vi.fn()}
           onCollapse={vi.fn()}
@@ -203,18 +420,28 @@ describe('ChatSidebar loading states', () => {
 });
 
 describe('ChatSidebar projects', () => {
-  it('renders assigned chats inside their project instead of general history', () => {
-    const project = {
-      id: 'project-1',
-      data: {
-        title: 'Website Redesign',
-        instructions: '',
-        userId: 'user-1',
-        createdAt: '',
-        updatedAt: '',
-      },
-    };
+  const project = {
+    id: 'project-1',
+    data: {
+      title: 'Website Redesign',
+      instructions: '',
+      userId: 'user-1',
+      createdAt: '',
+      updatedAt: '',
+    },
+  };
 
+  const projectProps = {
+    projects: [project],
+    projectsLoading: false,
+    onCreateProject: vi.fn().mockResolvedValue(project),
+    onRenameProject: vi.fn().mockResolvedValue(undefined),
+    onUpdateProjectInstructions: vi.fn().mockResolvedValue(undefined),
+    onDeleteProject: vi.fn().mockResolvedValue(undefined),
+    onAssignChatToProject: vi.fn().mockResolvedValue(undefined),
+  };
+
+  it('renders assigned chats inside their project instead of general history', () => {
     const chats = [
       {
         id: 'chat-1',
@@ -232,62 +459,49 @@ describe('ChatSidebar projects', () => {
     render(
       <MemoryRouter>
         <ChatSidebar
+          {...projectProps}
           chats={chats}
-          projects={[project]}
-          projectsLoading={false}
           open={false}
           collapsed={false}
           onNewChat={vi.fn()}
           onRenameChat={vi.fn().mockResolvedValue(undefined)}
+          onPinChat={vi.fn().mockResolvedValue(undefined)}
           onSignOut={vi.fn()}
           onClose={vi.fn()}
           onCollapse={vi.fn()}
-          onCreateProject={vi.fn().mockResolvedValue(project)}
-          onRenameProject={vi.fn().mockResolvedValue(undefined)}
-          onUpdateProjectInstructions={vi.fn().mockResolvedValue(undefined)}
-          onDeleteProject={vi.fn().mockResolvedValue(undefined)}
-          onAssignChatToProject={vi.fn().mockResolvedValue(undefined)}
         />
       </MemoryRouter>,
     );
 
-   const projectLink = screen.getByRole('link', { name: 'Website Redesign' });
-   const assignedChatLink = screen.getByRole('link', {
-     name: 'Homepage implementation',
-   });
-   const generalChatLink = screen.getByRole('link', {
-     name: 'General discussion',
-   });
+    const projectLink = screen.getByRole('link', {
+      name: 'Website Redesign',
+    });
+    const assignedChatLink = screen.getByRole('link', {
+      name: 'Homepage implementation',
+    });
+    const generalChatLink = screen.getByRole('link', {
+      name: 'General discussion',
+    });
 
-   expect(projectLink).toBeInTheDocument();
-   expect(generalChatLink).toBeInTheDocument();
+    expect(projectLink).toBeInTheDocument();
+    expect(generalChatLink).toBeInTheDocument();
 
-   // The assigned chat must be nested within the project's sidebar section.
+    // The assigned chat must be nested within the project's sidebar section.
     expect(projectLink.closest('section')).toContainElement(assignedChatLink);
 
-   // The assigned chat must appear only once, not in general history.
-   expect(screen.getAllByRole('link', { name: 'Homepage implementation' })).toHaveLength(1);
+    // The assigned chat must appear only once, not in general history.
+    expect(screen.getAllByRole('link', { name: 'Homepage implementation' })).toHaveLength(1);
   });
 
   it('allows an assigned chat to be removed from its project', async () => {
     const user = userEvent.setup();
-
-    const project = {
-      id: 'project-1',
-      data: {
-        title: 'Website Redesign',
-        instructions: '',
-        userId: 'user-1',
-        createdAt: '',
-        updatedAt: '',
-      },
-    };
-
     const onAssignChatToProject = vi.fn().mockResolvedValue(undefined);
 
     render(
       <MemoryRouter>
         <ChatSidebar
+          {...projectProps}
+          onAssignChatToProject={onAssignChatToProject}
           chats={[
             {
               id: 'chat-1',
@@ -296,25 +510,23 @@ describe('ChatSidebar projects', () => {
               updatedAt: new Date().toISOString(),
             },
           ]}
-          projects={[project]}
-          projectsLoading={false}
           open={false}
           collapsed={false}
           onNewChat={vi.fn()}
           onRenameChat={vi.fn().mockResolvedValue(undefined)}
+          onPinChat={vi.fn().mockResolvedValue(undefined)}
           onSignOut={vi.fn()}
           onClose={vi.fn()}
           onCollapse={vi.fn()}
-          onCreateProject={vi.fn().mockResolvedValue(project)}
-          onRenameProject={vi.fn().mockResolvedValue(undefined)}
-          onUpdateProjectInstructions={vi.fn().mockResolvedValue(undefined)}
-          onDeleteProject={vi.fn().mockResolvedValue(undefined)}
-          onAssignChatToProject={onAssignChatToProject}
         />
       </MemoryRouter>,
     );
 
-    await user.click(screen.getByRole('button', { name: 'Options for Homepage implementation' }));
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Options for Homepage implementation',
+      }),
+    );
 
     await user.click(screen.getByRole('button', { name: 'Remove from project' }));
 
@@ -323,23 +535,13 @@ describe('ChatSidebar projects', () => {
 
   it('allows an unassigned chat to be assigned to a project', async () => {
     const user = userEvent.setup();
-
-    const project = {
-      id: 'project-1',
-      data: {
-        title: 'Website Redesign',
-        instructions: '',
-        userId: 'user-1',
-        createdAt: '',
-        updatedAt: '',
-      },
-    };
-
     const onAssignChatToProject = vi.fn().mockResolvedValue(undefined);
 
     render(
       <MemoryRouter>
         <ChatSidebar
+          {...projectProps}
+          onAssignChatToProject={onAssignChatToProject}
           chats={[
             {
               id: 'chat-1',
@@ -347,28 +549,26 @@ describe('ChatSidebar projects', () => {
               updatedAt: new Date().toISOString(),
             },
           ]}
-          projects={[project]}
-          projectsLoading={false}
           open={false}
           collapsed={false}
           onNewChat={vi.fn()}
           onRenameChat={vi.fn().mockResolvedValue(undefined)}
+          onPinChat={vi.fn().mockResolvedValue(undefined)}
           onSignOut={vi.fn()}
           onClose={vi.fn()}
           onCollapse={vi.fn()}
-          onCreateProject={vi.fn().mockResolvedValue(project)}
-          onRenameProject={vi.fn().mockResolvedValue(undefined)}
-          onUpdateProjectInstructions={vi.fn().mockResolvedValue(undefined)}
-          onDeleteProject={vi.fn().mockResolvedValue(undefined)}
-          onAssignChatToProject={onAssignChatToProject}
         />
       </MemoryRouter>,
     );
 
-    await user.click(screen.getByRole('button', { name: 'Options for Homepage implementation' }));
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Options for Homepage implementation',
+      }),
+    );
 
     await user.click(screen.getByRole('button', { name: 'Website Redesign' }));
 
     expect(onAssignChatToProject).toHaveBeenCalledWith('chat-1', 'project-1');
   });
-})
+});

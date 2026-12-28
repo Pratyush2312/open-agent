@@ -1,3 +1,4 @@
+
 import { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import type { BaseMessage } from '@langchain/core/messages';
 import type { CallbackManagerForLLMRun } from '@langchain/core/callbacks/manager';
@@ -7,7 +8,11 @@ import type { ChatResult } from '@langchain/core/outputs';
 export class ScriptedModel extends BaseChatModel {
   private nextResponse = 0;
   readonly receivedMessages: BaseMessage[][] = [];
-  constructor(private readonly responses: BaseMessage[]) {
+
+  constructor(
+    private readonly responses: BaseMessage[],
+    private readonly beforeGenerate?: (responseIndex: number) => Promise<void>,
+  ) {
     super({});
   }
 
@@ -24,14 +29,21 @@ export class ScriptedModel extends BaseChatModel {
   ): Promise<ChatResult> {
     this.receivedMessages.push([...messages]);
 
-    const message = this.responses[this.nextResponse];
+    const responseIndex = this.nextResponse;
+    const message = this.responses[responseIndex];
+
     if (!message) throw new Error('ScriptedModel has no response left');
+
     this.nextResponse += 1;
+    await this.beforeGenerate?.(responseIndex);
 
     return {
       generations: [
         {
-          text: typeof message.content === 'string' ? message.content : JSON.stringify(message.content),
+          text:
+            typeof message.content === 'string'
+              ? message.content
+              : JSON.stringify(message.content),
           message,
         },
       ],

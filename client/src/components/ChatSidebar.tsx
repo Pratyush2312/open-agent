@@ -23,6 +23,7 @@ type Props = {
   onUpdateProjectInstructions: (projectId: string, instructions: string) => Promise<void>;
   onDeleteProject: (projectId: string) => Promise<void>;
   onAssignChatToProject: (chatId: string, projectId: string | null) => Promise<void>;
+  onPinChat: (chatId: string, pinned: boolean) => Promise<void>;
   onSignOut: () => void;
   onClose: () => void;
   onCollapse: () => void;
@@ -39,6 +40,24 @@ function initials(name = '') {
   );
 }
 
+function PinIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="size-4"
+    >
+      <path d="m16 3 5 5-4 1-4 4v4l-2 2-2-6-5-5 2-2h4l4-4 2 1Z" />
+      <path d="m3 21 7-7" />
+    </svg>
+  );
+}
+
 export function ChatSidebar({
   chats,
   status = 'loaded',
@@ -48,11 +67,12 @@ export function ChatSidebar({
   collapsed,
   onNewChat,
   onRenameChat,
+  onPinChat,
   onSignOut,
   onClose,
   onCollapse,
-  projects=[],
-  projectsLoading=false,
+  projects = [],
+  projectsLoading = false,
   onCreateProject,
   onRenameProject,
   onUpdateProjectInstructions,
@@ -65,6 +85,9 @@ export function ChatSidebar({
   const [titleDraft, setTitleDraft] = useState('');
   const [renameError, setRenameError] = useState('');
   const [savingRename, setSavingRename] = useState(false);
+
+  const [pinningChatId, setPinningChatId] = useState<string | null>(null);
+  const [pinError, setPinError] = useState('');
 
   const [creatingProject, setCreatingProject] = useState(false);
   const [projectTitle, setProjectTitle] = useState('');
@@ -89,12 +112,19 @@ export function ChatSidebar({
     ? chats.filter((chat) => (chat.title || 'New chat').toLowerCase().includes(search))
     : chats;
 
-  const unassignedChats = visibleChats.filter((chat) => !chat.projectId);
+  const pinnedChats = visibleChats
+    .filter((chat) => Boolean(chat.pinnedAt))
+    .sort((a, b) => Date.parse(b.pinnedAt!) - Date.parse(a.pinnedAt!));
+
+  const unpinnedChats = visibleChats.filter((chat) => !chat.pinnedAt);
+  const unassignedChats = unpinnedChats.filter((chat) => !chat.projectId);
   const unassignedChatGroups = groupChatsByDate(unassignedChats, new Date());
+
   function startRename(chat: Chat) {
     setEditingChatId(chat.id);
     setTitleDraft(chat.title || 'New chat');
     setRenameError('');
+    setOpenChatMenuId(null);
   }
 
   async function saveRename(event: FormEvent<HTMLFormElement>) {
@@ -119,6 +149,21 @@ export function ChatSidebar({
       setRenameError(reason instanceof Error ? reason.message : 'Unable to rename chat. Please try again.');
     } finally {
       setSavingRename(false);
+    }
+  }
+
+  async function togglePin(chat: Chat) {
+    if (pinningChatId) return;
+
+    setPinningChatId(chat.id);
+    setPinError('');
+
+    try {
+      await onPinChat(chat.id, !chat.pinnedAt);
+    } catch (reason) {
+      setPinError(reason instanceof Error ? reason.message : 'Unable to update chat pin. Please try again.');
+    } finally {
+      setPinningChatId(null);
     }
   }
 
@@ -155,8 +200,9 @@ export function ChatSidebar({
   function startEditProject(project: Project) {
     setEditingProjectId(project.id);
     setProjectTitleDraft(project.data.title);
-    setProjectInstructionsDraft(project.data.instructions);
+    setProjectInstructionsDraft(project.data.instructions ?? '');
     setProjectActionError('');
+    setOpenProjectMenuId(null);
   }
 
   async function saveProjectChanges(event: FormEvent<HTMLFormElement>) {
@@ -197,6 +243,8 @@ export function ChatSidebar({
       if (editingProjectId === projectId) {
         setEditingProjectId(null);
       }
+
+      setOpenProjectMenuId(null);
     } catch (reason) {
       setProjectActionError(reason instanceof Error ? reason.message : 'Unable to delete project.');
     }
@@ -221,6 +269,7 @@ export function ChatSidebar({
   function renderChat(chat: Chat) {
     const active = chatId === chat.id;
     const chatTitle = chat.title || 'New chat';
+    const pinned = Boolean(chat.pinnedAt);
 
     if (editingChatId === chat.id) {
       return (
@@ -282,12 +331,21 @@ export function ChatSidebar({
           to={`/chats/${chat.id}`}
           onClick={onClose}
           aria-current={active ? 'page' : undefined}
-          className={`flex min-w-0 flex-1 rounded-lg px-3 py-2.5 ${
+          className={`min-w-0 flex-1 truncate rounded-lg px-3 py-2.5 text-sm transition-colors ${
             active ? 'font-medium text-text' : 'text-muted hover:text-text'
           }`}
         >
-          <span className="truncate text-sm">{chatTitle}</span>
+          {chatTitle}
         </Link>
+
+        <IconButton
+          label={pinned ? `Unpin ${chatTitle}` : `Pin ${chatTitle}`}
+          disabled={pinningChatId === chat.id}
+          onClick={() => void togglePin(chat)}
+          className="mr-0.5 size-8 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100"
+        >
+          <PinIcon />
+        </IconButton>
 
         <button
           type="button"
@@ -297,7 +355,7 @@ export function ChatSidebar({
             setOpenChatMenuId((current) => (current === chat.id ? null : chat.id));
             setChatMenuError('');
           }}
-          className="mr-1 grid size-8 shrink-0 place-items-center rounded-full text-muted opacity-0 transition-opacity hover:bg-background hover:text-text focus-visible:opacity-100 group-hover:opacity-100"
+          className="mr-1 grid size-8 shrink-0 place-items-center rounded-full text-muted opacity-100 transition-opacity hover:bg-background hover:text-text md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100"
         >
           <Icon name="more-horizontal" className="size-4" />
         </button>
@@ -306,10 +364,7 @@ export function ChatSidebar({
           <div className="absolute right-2 top-full z-40 mt-1 w-48 rounded-lg border border-border bg-surface p-1 shadow-lg">
             <button
               type="button"
-              onClick={() => {
-                startRename(chat);
-                setOpenChatMenuId(null);
-              }}
+              onClick={() => startRename(chat)}
               className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-hover"
             >
               <Icon name="edit" className="size-4 text-muted" />
@@ -400,10 +455,12 @@ export function ChatSidebar({
 
         <label className="relative mt-4 block">
           <span className="sr-only">Search chats</span>
+
           <Icon
             name="search"
             className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted"
           />
+
           <input
             type="search"
             value={query}
@@ -414,7 +471,20 @@ export function ChatSidebar({
         </label>
 
         <nav aria-label="Chats" className="-mx-1 flex-1 overflow-y-auto px-1 pb-1">
-          {/* Projects */}
+          {pinError && (
+            <p role="alert" className="mt-3 px-4 text-xs text-danger">
+              {pinError}
+            </p>
+          )}
+
+          {pinnedChats.length > 0 && (
+            <section>
+              <h2 className="mb-2 mt-8 px-4 text-xs font-medium text-muted">Pinned</h2>
+
+              <div className="space-y-1">{pinnedChats.map(renderChat)}</div>
+            </section>
+          )}
+
           <section>
             <div className="mb-2 mt-6 flex items-center justify-between px-4">
               <h2 className="text-xs font-medium text-muted">Projects</h2>
@@ -494,144 +564,152 @@ export function ChatSidebar({
               <p className="px-4 py-2 text-xs text-muted">No projects yet</p>
             ) : (
               <div className="space-y-1">
-                {projects.map((project) => (
-                  <div key={project.id}>
-                    {editingProjectId === project.id ? (
-                      <form onSubmit={saveProjectChanges} className="rounded-card bg-surface p-3">
-                        <label
-                          htmlFor={`project-title-${project.id}`}
-                          className="mb-1 block text-xs text-muted"
-                        >
-                          Project name
-                        </label>
+                {projects.map((project) => {
+                  const projectChats = unpinnedChats.filter((chat) => chat.projectId === project.id);
 
-                        <input
-                          id={`project-title-${project.id}`}
-                          value={projectTitleDraft}
-                          onChange={(event) => setProjectTitleDraft(event.target.value)}
-                          maxLength={80}
-                          className="h-10 w-full rounded-card bg-field px-3 text-sm"
-                        />
-
-                        <label
-                          htmlFor={`project-instructions-${project.id}`}
-                          className="mb-1 mt-3 block text-xs text-muted"
-                        >
-                          Instructions
-                        </label>
-
-                        <textarea
-                          id={`project-instructions-${project.id}`}
-                          value={projectInstructionsDraft}
-                          onChange={(event) => setProjectInstructionsDraft(event.target.value)}
-                          maxLength={4000}
-                          rows={3}
-                          className="w-full resize-y rounded-card bg-field p-3 text-sm"
-                        />
-
-                        {projectActionError && (
-                          <p role="alert" className="mt-2 text-xs text-danger">
-                            {projectActionError}
-                          </p>
-                        )}
-
-                        <div className="mt-3 flex justify-end gap-2">
-                          <button
-                            type="button"
-                            disabled={savingProjectChanges}
-                            onClick={() => setEditingProjectId(null)}
-                            className="rounded-full px-3 py-1.5 text-xs text-muted hover:bg-hover"
+                  return (
+                    <div key={project.id}>
+                      {editingProjectId === project.id ? (
+                        <form onSubmit={saveProjectChanges} className="rounded-card bg-surface p-3">
+                          <label
+                            htmlFor={`project-title-${project.id}`}
+                            className="mb-1 block text-xs text-muted"
                           >
-                            Cancel
-                          </button>
+                            Project name
+                          </label>
 
-                          <button
-                            type="submit"
-                            disabled={savingProjectChanges}
-                            className="rounded-full bg-accent px-3 py-1.5 text-xs font-medium text-accent-text disabled:opacity-60"
+                          <input
+                            id={`project-title-${project.id}`}
+                            value={projectTitleDraft}
+                            onChange={(event) => setProjectTitleDraft(event.target.value)}
+                            maxLength={80}
+                            className="h-10 w-full rounded-card bg-field px-3 text-sm"
+                          />
+
+                          <label
+                            htmlFor={`project-instructions-${project.id}`}
+                            className="mb-1 mt-3 block text-xs text-muted"
                           >
-                            {savingProjectChanges ? 'Saving…' : 'Save'}
-                          </button>
-                        </div>
-                      </form>
-                    ) : (
-                      <div
-                        className={`group relative flex items-center gap-2 rounded-lg px-3 py-2 transition-colors ${
-                          openProjectMenuId === project.id ? 'bg-hover' : 'hover:bg-hover'
-                        }`}
-                      >
-                        <Icon name="folder" className="size-4 shrink-0 text-muted" />
+                            Instructions
+                          </label>
 
-                        <Link
-                          to={`/projects/${project.id}`}
-                          onClick={onClose}
-                          className="min-w-0 flex-1 truncate text-left text-sm text-text hover:text-accent"
-                        >
-                          {project.data.title}
-                        </Link>
+                          <textarea
+                            id={`project-instructions-${project.id}`}
+                            value={projectInstructionsDraft}
+                            onChange={(event) => setProjectInstructionsDraft(event.target.value)}
+                            maxLength={4000}
+                            rows={3}
+                            className="w-full resize-y rounded-card bg-field p-3 text-sm"
+                          />
 
-                        <button
-                          type="button"
-                          aria-label={`Project options for ${project.data.title}`}
-                          aria-expanded={openProjectMenuId === project.id}
-                          onClick={() =>
-                            setOpenProjectMenuId((current) => (current === project.id ? null : project.id))
-                          }
-                          className="grid size-8 shrink-0 place-items-center rounded-full text-muted opacity-0 transition-opacity hover:bg-surface hover:text-text focus-visible:opacity-100 group-hover:opacity-100"
-                        >
-                          <Icon name="more-horizontal" className="size-4" />
-                        </button>
+                          {projectActionError && (
+                            <p role="alert" className="mt-2 text-xs text-danger">
+                              {projectActionError}
+                            </p>
+                          )}
 
-                        {openProjectMenuId === project.id && (
-                          <div className="absolute right-2 top-full z-30 mt-1 w-36 rounded-lg border border-border bg-surface p-1 shadow-lg">
+                          <div className="mt-3 flex justify-end gap-2">
                             <button
                               type="button"
-                              onClick={() => {
-                                startEditProject(project);
-                                setOpenProjectMenuId(null);
-                              }}
-                              className="w-full rounded-md px-3 py-2 text-left text-sm hover:bg-hover"
+                              disabled={savingProjectChanges}
+                              onClick={() => setEditingProjectId(null)}
+                              className="rounded-full px-3 py-1.5 text-xs text-muted hover:bg-hover"
                             >
-                              Rename / Edit
+                              Cancel
                             </button>
 
                             <button
-                              type="button"
-                              onClick={() => {
-                                setOpenProjectMenuId(null);
-                                void removeProject(project.id);
-                              }}
-                              className="w-full rounded-md px-3 py-2 text-left text-sm text-danger hover:bg-hover"
+                              type="submit"
+                              disabled={savingProjectChanges}
+                              className="rounded-full bg-accent px-3 py-1.5 text-xs font-medium text-accent-text disabled:opacity-60"
                             >
-                              Delete
+                              {savingProjectChanges ? 'Saving…' : 'Save'}
                             </button>
                           </div>
-                        )}
-                      </div>
-                    )}
-                    <div className="ml-5 mt-1 space-y-1 border-l border-border pl-3">
-                      {visibleChats.filter((chat) => chat.projectId === project.id).map(renderChat)}
+                        </form>
+                      ) : (
+                        <div
+                          className={`group relative flex items-center gap-2 rounded-lg px-3 py-2 transition-colors ${
+                            openProjectMenuId === project.id ? 'bg-hover' : 'hover:bg-hover'
+                          }`}
+                        >
+                          <Icon name="folder" className="size-4 shrink-0 text-muted" />
+
+                          <Link
+                            to={`/projects/${project.id}`}
+                            onClick={onClose}
+                            className="min-w-0 flex-1 truncate text-left text-sm text-text hover:text-accent"
+                          >
+                            {project.data.title}
+                          </Link>
+
+                          <button
+                            type="button"
+                            aria-label={`Project options for ${project.data.title}`}
+                            aria-expanded={openProjectMenuId === project.id}
+                            onClick={() =>
+                              setOpenProjectMenuId((current) => (current === project.id ? null : project.id))
+                            }
+                            className="grid size-8 shrink-0 place-items-center rounded-full text-muted opacity-0 transition-opacity hover:bg-surface hover:text-text focus-visible:opacity-100 group-hover:opacity-100"
+                          >
+                            <Icon name="more-horizontal" className="size-4" />
+                          </button>
+
+                          {openProjectMenuId === project.id && (
+                            <div className="absolute right-2 top-full z-30 mt-1 w-36 rounded-lg border border-border bg-surface p-1 shadow-lg">
+                              <button
+                                type="button"
+                                onClick={() => startEditProject(project)}
+                                className="w-full rounded-md px-3 py-2 text-left text-sm hover:bg-hover"
+                              >
+                                Rename / Edit
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenProjectMenuId(null);
+                                  void removeProject(project.id);
+                                }}
+                                className="w-full rounded-md px-3 py-2 text-left text-sm text-danger hover:bg-hover"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {projectChats.length > 0 && (
+                        <div className="ml-5 mt-1 space-y-1 border-l border-border pl-3">
+                          {projectChats.map(renderChat)}
+                        </div>
+                      )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>
 
-          {/* Chat history */}
-          {unassignedChatGroups.map((group) => (
-            <section key={group.heading}>
-              <h2 className="mb-2 mt-8 px-4 text-xs font-medium text-muted">{group.heading}</h2>
+          <section>
+            <h2 className="mb-2 mt-8 px-4 text-xs font-medium text-muted">Chat history</h2>
 
-              <div className="space-y-1">{group.chats.map(renderChat)}</div>
-            </section>
-          ))}
+            {unassignedChatGroups.map((group) => (
+              <div key={group.heading} className="mb-2">
+                <h3 className="mb-2 px-4 text-xs text-muted">{group.heading}</h3>
+
+                <div className="space-y-1">{group.chats.map(renderChat)}</div>
+              </div>
+            ))}
+          </section>
 
           {status === 'loading' && (
             <div className="mt-8 space-y-1">
               <p role="status" className="sr-only">
                 Loading…
               </p>
+
               {['w-3/4', 'w-1/2', 'w-2/3', 'w-5/6'].map((width) => (
                 <div key={width} className="px-4 py-3">
                   <Skeleton className={`h-4 rounded-full ${width}`} />

@@ -13,6 +13,12 @@ import {
   assignChatToProject,
   removeChatFromProject,
   listProjectChats,
+  branchChat,
+  pinChat,
+  streamRegenerate,
+  updateChatStyle,
+  type ChatAttachment,
+  type ResponseStyle,
 } from '../api/chats.ts';
 import { readSseStream, type StreamEvent } from '../api/sse.ts';
 import { useAuth } from '../auth/AuthContext.tsx';
@@ -21,7 +27,11 @@ import { ChatSidebar } from '../components/ChatSidebar.tsx';
 import { ChatToolsMenu } from '../components/ChatToolsMenu.tsx';
 import { MessageInput } from '../components/MessageInput.tsx';
 import { MessageList } from '../components/MessageList.tsx';
+import { ResponseStylePicker } from '../components/ResponseStylePicker.tsx';
+import { ShortcutsDialog } from '../components/ShortcutsDialog.tsx';
 import { useSpeechRecognition } from '../hooks/useSpeechRecognition.ts';
+import { useShortcuts } from '../hooks/useShortcuts.ts';
+import useBackgroundDoneTitle from '../hooks/useBackgroundDoneTitle.ts';
 import {
   createProject,
   deleteProject,
@@ -35,6 +45,26 @@ type ActiveTool = { name: string; status: 'started' | 'finished' };
 
 const SCROLL_UP_TOLERANCE = 4;
 const RESUME_AUTOSCROLL_THRESHOLD = 24;
+const SIDEBAR_COLLAPSED_STORAGE_KEY = 'quietchat:sidebar-collapsed';
+const DESKTOP_MEDIA_QUERY = '(min-width: 768px)';
+
+function readSidebarCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function saveSidebarCollapsed(value: boolean) {
+  if (!window.matchMedia(DESKTOP_MEDIA_QUERY).matches) return;
+
+  try {
+    window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, String(value));
+  } catch {
+    // Storage may be unavailable, but collapsing the sidebar should still work.
+  }
+}
 
 export function isNearBottom(
   element: Pick<HTMLElement, 'scrollHeight' | 'scrollTop' | 'clientHeight'>,
@@ -52,14 +82,20 @@ export function ChatPage() {
   const [chatsStatus, setChatsStatus] = useState<'loading' | 'loaded' | 'failed'>('loading');
   const [settledChatId, setSettledChatId] = useState<string>();
   const [messages, setMessages] = useState<Message[]>([]);
-  const [prompt, setPrompt] = useState('');
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const draftKey = chatId ?? 'new';
+  const prompt = drafts[draftKey] ?? '';
+
+  const [attachment, setAttachment] = useState<ChatAttachment>();
+  const [attachmentResetKey, setAttachmentResetKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
   const [activeTools, setActiveTools] = useState<ActiveTool[]>([]);
   const [newChatDisabledTools, setNewChatDisabledTools] = useState<string[]>([]);
   const [savingTools, setSavingTools] = useState(false);
+
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectsLoading, setProjectsLoading] = useState(true);
   const [projectComposerOpen, setProjectComposerOpen] = useState(false);
@@ -67,6 +103,7 @@ export function ChatPage() {
   const [instructionsDraft, setInstructionsDraft] = useState('');
   const [savingInstructions, setSavingInstructions] = useState(false);
   const [instructionsError, setInstructionsError] = useState('');
+
   const [projectChats, setProjectChats] = useState<Chat[]>([]);
   const [projectChatsPage, setProjectChatsPage] = useState(1);
   const [projectChatsHasMore, setProjectChatsHasMore] = useState(false);
@@ -74,9 +111,48 @@ export function ChatPage() {
   const [projectChatsError, setProjectChatsError] = useState('');
   const [loadingMoreProjectChats, setLoadingMoreProjectChats] = useState(false);
 
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [newChatStyle, setNewChatStyle] = useState<ResponseStyle>('default');
+
+  // Styles that are still being saved, by chat id, so a slow save only holds up its own chat.
+  const [pendingStyles, setPendingStyles] = useState<Partial<Record<string, ResponseStyle>>>({});
+
   const loadingMoreProjectChatsRef = useRef(false);
   const currentProjectIdRef = useRef(projectId);
   currentProjectIdRef.current = projectId;
+
+  const bottom = useRef<HTMLDivElement>(null);
+  const scrollContainerRef = useRef<HTMLElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const startedChatId = useRef<string | null>(null);
+  const savedStyleCount = useRef(0);
+  const currentChatId = useRef(chatId);
+  const regenerationId = useRef(0);
+  const regenerationInProgress = useRef(false);
+  const isNearBottomRef = useRef(true);
+  const lastScrollTopRef = useRef(0);
+
+  const currentChat = chats.find((chat) => chat.id === chatId);
+  const activeTitle = currentChat?.title;
+  const title = activeTitle || 'New chat';
+
+  const messagesLoading = chatId !== undefined && settledChatId !== chatId;
+
+  const disabledTools = chatId ? (currentChat?.disabledTools ?? []) : newChatDisabledTools;
+
+  const savedStyle = chatId ? (currentChat?.style ?? 'default') : newChatStyle;
+
+  const pendingStyle = chatId ? pendingStyles[chatId] : undefined;
+
+  // Show a picked style right away, even though it is still being saved.
+  const style = pendingStyle ?? savedStyle;
+  const chatIsMissing = Boolean(chatId) && !currentChat;
+
+  const activeProject = projectId ? projects.find((project) => project.id === projectId) : undefined;
+
+  function setPrompt(value: string) {
+    setDrafts((current) => ({ ...current, [draftKey]: value }));
+  }
 
   const voice = useSpeechRecognition({
     value: prompt,
@@ -85,23 +161,6 @@ export function ChatPage() {
   });
 
   const abortVoice = voice.abort;
-  const bottom = useRef<HTMLDivElement>(null);
-  const scrollContainerRef = useRef<HTMLElement>(null);
-  const input = useRef<HTMLTextAreaElement>(null);
-  const startedChatId = useRef<string | null>(null);
-  const currentChatId = useRef(chatId);
-  const isNearBottomRef = useRef(true);
-  const lastScrollTopRef = useRef(0);
-
-  const title = chats.find((chat) => chat.id === chatId)?.title || 'New chat';
-
-  const messagesLoading = chatId !== undefined && settledChatId !== chatId;
-  const activeTitle = chats.find((chat) => chat.id === chatId)?.title;
-  const disabledTools = chatId
-    ? (chats.find((chat) => chat.id === chatId)?.disabledTools ?? [])
-    : newChatDisabledTools;
-
-  const activeProject = projectId ? projects.find((project) => project.id === projectId) : undefined;
 
   function resetAutoScroll() {
     isNearBottomRef.current = true;
@@ -149,9 +208,12 @@ export function ChatPage() {
 
   // Append the next page without replacing already-loaded chats.
   async function loadMoreProjectChats() {
-    if (!projectId || !projectChatsHasMore || loadingMoreProjectChatsRef.current) return;
+    if (!projectId || !projectChatsHasMore || loadingMoreProjectChatsRef.current) {
+      return;
+    }
 
     const nextPage = projectChatsPage + 1;
+
     loadingMoreProjectChatsRef.current = true;
     setLoadingMoreProjectChats(true);
     setProjectChatsError('');
@@ -199,7 +261,10 @@ export function ChatPage() {
   useEffect(() => {
     currentChatId.current = chatId;
 
-    if (chatId) setNewChatDisabledTools([]);
+    if (chatId) {
+      setNewChatDisabledTools([]);
+      setNewChatStyle('default');
+    }
   }, [chatId]);
 
   useEffect(() => {
@@ -214,6 +279,17 @@ export function ChatPage() {
       });
   }, []);
 
+  // The list only holds recent chats, so an older chat opened by its link is loaded here with its style.
+  useEffect(() => {
+    if (!chatId || chatsStatus === 'loading' || !chatIsMissing) return;
+
+    getChat(chatId)
+      .then((chat) =>
+        setChats((current) => (current.some((item) => item.id === chat.id) ? current : [...current, chat])),
+      )
+      .catch(() => {});
+  }, [chatId, chatIsMissing, chatsStatus]);
+
   useEffect(() => {
     listProjects()
       .then(setProjects)
@@ -225,8 +301,18 @@ export function ChatPage() {
 
   useEffect(() => {
     let ignore = false;
+
+    regenerationId.current += 1;
+
+    if (regenerationInProgress.current) {
+      regenerationInProgress.current = false;
+      setBusy(false);
+    }
+
+    setActiveTools([]);
     abortVoice();
     setError('');
+    setAttachment(undefined);
 
     if (!chatId) {
       resetAutoScroll();
@@ -244,6 +330,7 @@ export function ChatPage() {
           if (!ignore) {
             resetAutoScroll();
             setSettledChatId(chatId);
+
             setMessages((current) => {
               const streamedAssistantById = new Map(
                 current
@@ -282,7 +369,7 @@ export function ChatPage() {
 
   useEffect(() => {
     if (isNearBottomRef.current) {
-      bottom.current?.scrollIntoView({ behavior: 'auto' });
+      bottom.current?.scrollIntoView?.({ behavior: 'auto' });
     }
   }, [messages]);
 
@@ -295,10 +382,16 @@ export function ChatPage() {
     };
   }, [activeTitle]);
 
+  const markResponseDone = useBackgroundDoneTitle(activeTitle);
+
   // The server creates a conversation with the first message.
   function newChat() {
+    setNewChatStyle('default');
     abortVoice();
+    setDrafts((current) => ({ ...current, new: '' }));
     setError('');
+    setAttachment(undefined);
+    setAttachmentResetKey((current) => current + 1);
     setSidebarOpen(false);
     setNewChatDisabledTools([]);
     setProjectComposerOpen(!!projectId);
@@ -316,8 +409,23 @@ export function ChatPage() {
     });
   }
 
+  useShortcuts(
+    {
+      onNewChat() {
+        newChat();
+        input.current?.focus();
+      },
+      onFocusInput: () => input.current?.focus(),
+      onOpenHelp: () => setShortcutsOpen(true),
+    },
+    input,
+    !shortcutsOpen,
+  );
+
   async function loadChatTools() {
-    if (chatId) storeChat(await getChat(chatId));
+    if (chatId) {
+      storeChat(await getChat(chatId));
+    }
   }
 
   async function changeChatTools(next: string[]) {
@@ -335,10 +443,41 @@ export function ChatPage() {
     }
   }
 
+  async function changeStyle(next: ResponseStyle) {
+    if (!chatId) {
+      setNewChatStyle(next);
+      return;
+    }
+
+    setError('');
+    setPendingStyles((current) => ({ ...current, [chatId]: next }));
+
+    try {
+      const updatedChat = await updateChatStyle(chatId, next);
+
+      savedStyleCount.current += 1;
+
+      setChats((current) =>
+        current.map((chat) => (chat.id === chatId ? { ...chat, style: updatedChat.style } : chat)),
+      );
+    } catch (reason) {
+      if (currentChatId.current === chatId) {
+        setError(reason instanceof ApiError ? reason.message : 'Unable to save the response style.');
+      }
+    } finally {
+      setPendingStyles((current) => ({
+        ...current,
+        [chatId]: undefined,
+      }));
+    }
+  }
+
   async function handleRenameChat(id: string, newTitle: string) {
     const updatedChat = await renameChat(id, newTitle);
 
-    setChats((current) => current.map((chat) => (chat.id === id ? updatedChat : chat)));
+    setChats((current) =>
+      current.map((chat) => (chat.id === id ? { ...updatedChat, style: chat.style } : chat)),
+    );
   }
 
   async function handleCreateProject(title: string, instructions: string) {
@@ -386,6 +525,8 @@ export function ChatPage() {
     setChats((current) =>
       current.map((chat) => (chat.projectId === projectId ? { ...chat, projectId: null } : chat)),
     );
+
+    setProjectChats((current) => current.filter((chat) => chat.projectId !== projectId));
   }
 
   async function handleAssignChatToProject(targetChatId: string, projectId: string | null) {
@@ -404,19 +545,46 @@ export function ChatPage() {
     });
   }
 
+  async function handleBranch(messageId: string) {
+    if (!chatId || busy) return;
+
+    setError('');
+
+    try {
+      const newChat = await branchChat(chatId, messageId);
+
+      setChats((current) => [newChat, ...current.filter((chat) => chat.id !== newChat.id)]);
+
+      setSidebarOpen(false);
+      navigate(`/chats/${newChat.id}`);
+    } catch (reason) {
+      setError(reason instanceof ApiError ? reason.message : 'Unable to branch this conversation.');
+    }
+  }
+
+  async function handlePinChat(id: string, pinned: boolean) {
+    const updatedChat = await pinChat(id, pinned);
+
+    setChats((current) =>
+      current.map((chat) => (chat.id === id ? { ...chat, pinnedAt: updatedChat.pinnedAt } : chat)),
+    );
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     const content = prompt.trim();
 
-    if (!content || busy || savingTools) return;
+    if (!content || busy || savingTools || pendingStyle) return;
 
     const submittedChatId = chatId;
     const submittedDisabledTools = disabledTools;
+    const submittedStyle = style;
     let responseChatId = chatId;
 
     abortVoice();
     setPrompt('');
+    setAttachment(undefined);
     setError('');
     setActiveTools([]);
     setBusy(true);
@@ -432,7 +600,9 @@ export function ChatPage() {
       const response = await streamMessage(
         content,
         chatId,
+        attachment,
         chatId ? undefined : submittedDisabledTools,
+        submittedStyle,
         !chatId ? projectId : undefined,
       );
 
@@ -441,7 +611,7 @@ export function ChatPage() {
       }
 
       for await (const streamEvent of readSseStream(response.body)) {
-        applyEvent(streamEvent, submittedChatId, responseChatId, submittedDisabledTools);
+        applyEvent(streamEvent, submittedChatId, responseChatId, submittedDisabledTools, submittedStyle);
 
         if (streamEvent.type === 'conversation') {
           responseChatId = streamEvent.conversationId;
@@ -464,14 +634,129 @@ export function ChatPage() {
     }
   }
 
+  async function regenerate(messageId: string) {
+    if (!chatId || busy) return;
+
+    const messageIndex = messages.findIndex((message) => message.id === messageId);
+
+    const targetMessage = messages[messageIndex];
+
+    if (
+      !targetMessage ||
+      targetMessage.role !== 'assistant' ||
+      messageIndex !== messages.length - 1 ||
+      messages[messageIndex - 1]?.role !== 'user'
+    ) {
+      return;
+    }
+
+    const temporaryId = 'assistant-regenerating';
+    const requestId = ++regenerationId.current;
+
+    regenerationInProgress.current = true;
+
+    setError('');
+    setActiveTools([]);
+    setBusy(true);
+
+    setMessages((current) => [...current, { id: temporaryId, role: 'assistant', content: '' }]);
+
+    let completed = false;
+
+    try {
+      const response = await streamRegenerate(chatId);
+
+      if (requestId !== regenerationId.current) return;
+
+      if (!response.body) {
+        throw new Error('The server did not start a response stream.');
+      }
+
+      for await (const event of readSseStream(response.body)) {
+        if (requestId !== regenerationId.current) break;
+
+        if (event.type === 'token') {
+          setMessages((current) =>
+            current.map((message) =>
+              message.id === temporaryId
+                ? {
+                    ...message,
+                    content: message.content + event.text,
+                  }
+                : message,
+            ),
+          );
+        } else if (event.type === 'tool') {
+          setActiveTools((current) => {
+            const existing = current.filter((tool) => tool.name !== event.name);
+
+            return [...existing, { name: event.name, status: event.status }];
+          });
+        } else if (event.type === 'done') {
+          completed = true;
+
+          setMessages((current) =>
+            current
+              .filter((message) => message.id !== temporaryId)
+              .map((message) =>
+                message.id === messageId
+                  ? {
+                      ...message,
+                      id: event.messageId,
+                      content: event.text,
+                      toolsUsed: event.toolsUsed,
+                      usage: event.usage,
+                    }
+                  : message,
+              ),
+          );
+
+          setActiveTools([]);
+          break;
+        } else if (event.type === 'error') {
+          completed = true;
+          setError(event.message);
+
+          setMessages((current) => current.filter((message) => message.id !== temporaryId));
+
+          setActiveTools([]);
+          break;
+        }
+      }
+
+      if (!completed) {
+        throw new Error('The response stream ended before regeneration completed.');
+      }
+    } catch (reason) {
+      if (requestId === regenerationId.current) {
+        setError(
+          reason instanceof ApiError
+            ? reason.message
+            : 'The assistant could not regenerate its answer. Please try again.',
+        );
+
+        setMessages((current) => current.filter((message) => message.id !== temporaryId));
+
+        setActiveTools([]);
+      }
+    } finally {
+      if (requestId === regenerationId.current) {
+        regenerationInProgress.current = false;
+        setBusy(false);
+      }
+    }
+  }
+
   function openSidebar() {
     setSidebarOpen(true);
     setSidebarCollapsed(false);
+    saveSidebarCollapsed(false);
   }
 
   function collapseSidebar() {
     setSidebarOpen(false);
     setSidebarCollapsed(true);
+    saveSidebarCollapsed(true);
   }
 
   function applySuggestion(text: string) {
@@ -480,9 +765,19 @@ export function ChatPage() {
   }
 
   function refreshChat(chatId: string) {
+    const countBefore = savedStyleCount.current;
+
     getChat(chatId)
       .then((updatedChat) => {
-        setChats((current) => current.map((chat) => (chat.id === chatId ? updatedChat : chat)));
+        const keepStyle = savedStyleCount.current !== countBefore;
+
+        setChats((current) =>
+          current.map((chat) => {
+            if (chat.id !== chatId) return chat;
+
+            return keepStyle ? { ...updatedChat, style: chat.style } : updatedChat;
+          }),
+        );
 
         setProjectChats((current) => {
           if (updatedChat.projectId !== projectId) {
@@ -500,6 +795,7 @@ export function ChatPage() {
     submittedChatId?: string,
     responseChatId?: string,
     initialTools: string[] = [],
+    initialStyle: ResponseStyle = 'default',
   ) {
     const responseIsVisible =
       currentChatId.current === (responseChatId ?? submittedChatId) ||
@@ -507,6 +803,9 @@ export function ChatPage() {
 
     if (event.type === 'conversation') {
       if (event.conversationId === submittedChatId) {
+        // The server has saved the message, so move this chat to the top instead of waiting
+        // for the reply, which can be slow or fail. Use the id the server sent back, and do this
+        // even when another chat is selected, so the sidebar always matches the server's order.
         const sentChatId = event.conversationId;
 
         setChats((current) => {
@@ -514,7 +813,10 @@ export function ChatPage() {
 
           return sentChat
             ? [
-                { ...sentChat, updatedAt: new Date().toISOString() },
+                {
+                  ...sentChat,
+                  updatedAt: new Date().toISOString(),
+                },
                 ...current.filter((chat) => chat.id !== sentChatId),
               ]
             : current;
@@ -530,25 +832,32 @@ export function ChatPage() {
           title: event.title,
           updatedAt: new Date().toISOString(),
           disabledTools: initialTools,
+          style: initialStyle,
         },
-        ...current,
+        ...current.filter((chat) => chat.id !== event.conversationId),
       ]);
 
       refreshChat(event.conversationId);
 
       if (!responseIsVisible) return;
 
+      // A new conversation already shows its first message and streaming reply, so don't reload them.
       startedChatId.current = event.conversationId;
       setSettledChatId(event.conversationId);
 
-      navigate(`/chats/${event.conversationId}`, { replace: true });
+      navigate(`/chats/${event.conversationId}`, {
+        replace: true,
+      });
     } else if (event.type === 'token') {
       if (!responseIsVisible) return;
 
       setMessages((current) =>
         current.map((message) =>
           message.id === 'assistant-pending'
-            ? { ...message, content: message.content + event.text }
+            ? {
+                ...message,
+                content: message.content + event.text,
+              }
             : message,
         ),
       );
@@ -561,6 +870,8 @@ export function ChatPage() {
         return [...existing, { name: event.name, status: event.status }];
       });
     } else if (event.type === 'done') {
+      markResponseDone();
+
       if (!responseIsVisible) return;
 
       setMessages((current) => {
@@ -610,6 +921,7 @@ export function ChatPage() {
         collapsed={sidebarCollapsed}
         onNewChat={newChat}
         onRenameChat={handleRenameChat}
+        onPinChat={handlePinChat}
         onSignOut={() => void logout()}
         onClose={() => setSidebarOpen(false)}
         onCollapse={collapseSidebar}
@@ -788,6 +1100,7 @@ export function ChatPage() {
               onMenuClick={openSidebar}
               messages={messages}
               busy={busy}
+              onShortcutsClick={() => setShortcutsOpen(true)}
             />
 
             <section
@@ -816,9 +1129,11 @@ export function ChatPage() {
               <MessageList
                 messages={messages}
                 loading={messagesLoading}
-                busy={busy}
+                busy={busy || Boolean(pendingStyle)}
                 activeTools={activeTools}
                 onSuggestion={applySuggestion}
+                onRegenerate={regenerate}
+                onBranch={handleBranch}
               />
 
               <div ref={bottom} />
@@ -831,7 +1146,7 @@ export function ChatPage() {
                 </p>
               )}
 
-              <div className="mx-auto mb-2 max-w-3xl">
+              <div className="mx-auto mb-2 flex max-w-3xl flex-wrap items-center gap-2">
                 <ChatToolsMenu
                   key={chatId ?? 'new'}
                   disabledTools={disabledTools}
@@ -839,14 +1154,24 @@ export function ChatPage() {
                   onLoad={loadChatTools}
                   onChange={changeChatTools}
                 />
+
+                <ResponseStylePicker
+                  style={style}
+                  disabled={busy || chatIsMissing}
+                  saving={Boolean(pendingStyle)}
+                  onChange={(next) => void changeStyle(next)}
+                />
               </div>
 
               <MessageInput
                 value={prompt}
-                busy={busy || savingTools}
+                busy={busy || savingTools || Boolean(pendingStyle)}
+                attachment={attachment}
+                attachmentResetKey={`${chatId ?? 'new'}:${attachmentResetKey}`}
                 inputRef={input}
                 voice={voice}
                 onChange={setPrompt}
+                onAttachmentChange={setAttachment}
                 onSubmit={submit}
               />
 
@@ -857,6 +1182,8 @@ export function ChatPage() {
           </>
         )}
       </main>
+
+      {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
     </div>
   );
 }
