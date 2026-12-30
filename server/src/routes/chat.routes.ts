@@ -10,6 +10,7 @@ import {
   conversationToolsValidators,
   pinConversationValidators,
   renameConversationValidators,
+  searchConversationValidators,
   sendMessageValidators,
 } from '../validators/chat.validators.js';
 import { projectIdValidator, projectPaginationValidator } from '../validators/project.validators.js';
@@ -34,6 +35,7 @@ export function createChatRouter(controller: ChatController): Router {
   router.post('/:conversationId/regenerate', conversationIdValidators, validate, controller.regenerate);
   router.get('/', controller.list);
   router.get('/project/:projectId', projectIdValidator, projectPaginationValidator, validate, controller.listByProject);
+  router.get('/search', searchConversationValidators, validate, controller.search);
   router.patch('/:conversationId', renameConversationValidators, validate, controller.rename);
   router.patch('/:conversationId/pin', pinConversationValidators, validate, controller.pin);
   router.patch('/:conversationId/tools', conversationToolsValidators, validate, controller.updateTools);
