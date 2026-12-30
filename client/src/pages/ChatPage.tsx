@@ -196,9 +196,9 @@ export function ChatPage() {
         setProjectChatsHasMore(pagination.hasMore);
       })
       .catch((reason: unknown) => {
-        if (!ignore) {
-          setProjectChatsError(reason instanceof ApiError ? reason.message : 'Unable to load project chats.');
-        }
+        if (ignore) return;
+
+        setProjectChatsError(reason instanceof ApiError ? reason.message : 'Unable to load project chats.');
       })
       .finally(() => {
         if (!ignore) setProjectChatsLoading(false);
@@ -577,18 +577,31 @@ export function ChatPage() {
     streamControllerRef.current?.abort();
   }
 
-  function finishAbortedResponse(submittedChatId?: string, responseChatId?: string, receivedConversation = false) {
+  function finishAbortedResponse(
+    submittedChatId?: string,
+    responseChatId?: string,
+    receivedConversation = false,
+  ) {
     setActiveTools([]);
-    const responseIsVisible = currentChatId.current === (responseChatId ?? submittedChatId)
-      || (responseChatId !== undefined && startedChatId.current === responseChatId);
+
+    const responseIsVisible =
+      currentChatId.current === (responseChatId ?? submittedChatId) ||
+      (responseChatId !== undefined && startedChatId.current === responseChatId);
+
     if (responseIsVisible) {
-      setMessages((current) => current.flatMap((message) => {
-        if (message.id !== 'assistant-pending') return [message];
-        return message.content ? [{ ...message, id: crypto.randomUUID(), stopped: true }] : [];
-      }));
+      setMessages((current) =>
+        current.flatMap((message) => {
+          if (message.id !== 'assistant-pending') return [message];
+
+          return message.content ? [{ ...message, id: crypto.randomUUID(), stopped: true }] : [];
+        }),
+      );
     }
+
     if (!receivedConversation) {
-      listChats().then(setChats).catch(() => {});
+      listChats()
+        .then(setChats)
+        .catch(() => {});
     }
   }
 
@@ -603,10 +616,11 @@ export function ChatPage() {
     const submittedDisabledTools = disabledTools;
     const submittedStyle = style;
     let responseChatId = chatId;
-
     let receivedConversation = false;
+
     const controller = new AbortController();
     streamControllerRef.current = controller;
+
     abortVoice();
     setPrompt('');
     setAttachment(undefined);
@@ -616,6 +630,7 @@ export function ChatPage() {
     setBusy(true);
     setStreaming(true);
     resetAutoScroll();
+
     setMessages((current) => [
       ...current,
       { id: crypto.randomUUID(), role: 'user', content },
@@ -639,7 +654,10 @@ export function ChatPage() {
 
       for await (const streamEvent of readSseStream(response.body)) {
         if (controller.signal.aborted) break;
-        if (streamEvent.type === 'conversation') receivedConversation = true;
+
+        if (streamEvent.type === 'conversation') {
+          receivedConversation = true;
+        }
 
         applyEvent(
           streamEvent,
@@ -654,6 +672,7 @@ export function ChatPage() {
           responseChatId = streamEvent.conversationId;
         }
       }
+
       if (controller.signal.aborted) {
         finishAbortedResponse(submittedChatId, responseChatId, receivedConversation);
       }
@@ -662,13 +681,16 @@ export function ChatPage() {
         finishAbortedResponse(submittedChatId, responseChatId, receivedConversation);
         return;
       }
+
       const responseIsVisible =
         currentChatId.current === (responseChatId ?? submittedChatId) ||
         (responseChatId !== undefined && startedChatId.current === responseChatId);
+
       if (responseIsVisible) {
         setError(
           reason instanceof ApiError ? reason.message : 'The assistant could not reply. Please try again.',
         );
+
         setMessages((current) => current.filter((message) => message.id !== 'assistant-pending'));
       }
     } finally {
@@ -684,7 +706,6 @@ export function ChatPage() {
     if (!chatId || busy) return;
 
     const messageIndex = messages.findIndex((message) => message.id === messageId);
-
     const targetMessage = messages[messageIndex];
 
     if (
@@ -873,6 +894,7 @@ export function ChatPage() {
         refreshChat(sentChatId);
         return;
       }
+
       setChats((current) => [
         {
           id: event.conversationId,
@@ -883,6 +905,7 @@ export function ChatPage() {
         },
         ...current.filter((chat) => chat.id !== event.conversationId),
       ]);
+
       refreshChat(event.conversationId);
 
       if (!responseIsVisible) return;
@@ -916,7 +939,10 @@ export function ChatPage() {
         return [...existing, { name: event.name, status: event.status }];
       });
     } else if (event.type === 'done') {
-      if (controller && streamControllerRef.current === controller) setStreaming(false);
+      if (controller && streamControllerRef.current === controller) {
+        setStreaming(false);
+      }
+
       markResponseDone();
 
       if (!responseIsVisible) return;
@@ -947,7 +973,10 @@ export function ChatPage() {
         current.map((chat) => (chat.id === event.conversationId ? { ...chat, title: event.title } : chat)),
       );
     } else if (event.type === 'error') {
-      if (controller && streamControllerRef.current === controller) setStreaming(false);
+      if (controller && streamControllerRef.current === controller) {
+        setStreaming(false);
+      }
+
       if (!responseIsVisible) return;
 
       setError(event.message);
@@ -958,7 +987,7 @@ export function ChatPage() {
     }
   }
 
-    return (
+  return (
     <div className="flex h-dvh min-h-120 bg-background">
       <ChatSidebar
         chats={chats}
@@ -1215,9 +1244,10 @@ export function ChatPage() {
               </div>
 
               <MessageInput
+                streaming={streaming}
+                onStop={stopGeneration}
                 value={prompt}
                 busy={busy || savingTools || Boolean(pendingStyle)}
-                streaming={streaming}
                 attachment={attachment}
                 attachmentResetKey={`${chatId ?? 'new'}:${attachmentResetKey}`}
                 inputRef={input}
@@ -1225,7 +1255,6 @@ export function ChatPage() {
                 onChange={setPrompt}
                 onAttachmentChange={setAttachment}
                 onSubmit={submit}
-                onStop={stopGeneration}
               />
 
               <p className="mt-3 text-center text-xs text-muted">

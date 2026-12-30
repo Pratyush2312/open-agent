@@ -137,7 +137,6 @@ export const assignProjectValidators = [
     .withMessage('Invalid project id'),
 ];
 
-
 /** Validates a search query across conversations. */
 export const searchConversationValidators = [
   query('q')

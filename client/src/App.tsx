@@ -28,6 +28,7 @@ export default function App() {
         <Route path="/chats/:chatId" element={<ProtectedChat />} />
         <Route path="/projects/:projectId" element={<ProtectedChat />} />
         <Route path="/settings" element={<ProtectedSettings />} />
+
         <Route path="/" element={<Navigate to="/chats" replace />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>

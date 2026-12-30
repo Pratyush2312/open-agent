@@ -58,6 +58,7 @@ function chatApp() {
     removeFromProject: spyHandler(),
     listByProject:spyHandler(),
     search: spyHandler(),
+
   };
   const app = express();
   app.use(express.json());
