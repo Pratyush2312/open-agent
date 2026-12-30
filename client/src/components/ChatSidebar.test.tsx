@@ -440,6 +440,7 @@ describe('ChatSidebar projects', () => {
   };
 
   const projectProps = {
+    onOpenSwitcher: vi.fn(),
     projects: [project],
     projectsLoading: false,
     onCreateProject: vi.fn().mockResolvedValue(project),
