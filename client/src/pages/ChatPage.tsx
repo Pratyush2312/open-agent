@@ -24,13 +24,17 @@ import { readSseStream, type StreamEvent } from '../api/sse.ts';
 import { useAuth } from '../auth/AuthContext.tsx';
 import { AppHeader } from '../components/AppHeader.tsx';
 import { ChatSidebar } from '../components/ChatSidebar.tsx';
+import { Icon } from '../components/Icon.tsx';
+import { IconButton } from '../components/IconButton.tsx';
 import { ChatToolsMenu } from '../components/ChatToolsMenu.tsx';
 import { MessageInput } from '../components/MessageInput.tsx';
 import { MessageList } from '../components/MessageList.tsx';
+import { QuickSwitcher } from '../components/QuickSwitcher.tsx';
 import { SearchDialog } from '../components/SearchDialog.tsx';
 import { ResponseStylePicker } from '../components/ResponseStylePicker.tsx';
 import { ShortcutsDialog } from '../components/ShortcutsDialog.tsx';
 import { useSpeechRecognition } from '../hooks/useSpeechRecognition.ts';
+import { ReplyAnnouncer } from '../components/ReplyAnnouncer.tsx';
 import { useShortcuts } from '../hooks/useShortcuts.ts';
 import useBackgroundDoneTitle from '../hooks/useBackgroundDoneTitle.ts';
 import {
@@ -43,6 +47,7 @@ import {
 } from '../api/projects.ts';
 
 type ActiveTool = { name: string; status: 'started' | 'finished' };
+type ChatDialog = 'search' | 'switcher' | 'shortcuts';
 
 const SCROLL_UP_TOLERANCE = 4;
 const RESUME_AUTOSCROLL_THRESHOLD = 24;
@@ -92,10 +97,11 @@ export function ChatPage() {
   const [busy, setBusy] = useState(false);
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState('');
+  const [announcement, setAnnouncement] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
   const [activeTools, setActiveTools] = useState<ActiveTool[]>([]);
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [dialog, setDialog] = useState<ChatDialog | null>(null);
   const [newChatDisabledTools, setNewChatDisabledTools] = useState<string[]>([]);
   const [savingTools, setSavingTools] = useState(false);
 
@@ -114,7 +120,6 @@ export function ChatPage() {
   const [projectChatsError, setProjectChatsError] = useState('');
   const [loadingMoreProjectChats, setLoadingMoreProjectChats] = useState(false);
 
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [newChatStyle, setNewChatStyle] = useState<ResponseStyle>('default');
 
   // Styles that are still being saved, by chat id, so a slow save only holds up its own chat.
@@ -134,7 +139,7 @@ export function ChatPage() {
   const regenerationInProgress = useRef(false);
   const isNearBottomRef = useRef(true);
   const lastScrollTopRef = useRef(0);
-
+  const [showJumpToLatest, setShowJumpToLatest] = useState(false);
   const currentChat = chats.find((chat) => chat.id === chatId);
   const activeTitle = currentChat?.title;
   const title = activeTitle || 'New chat';
@@ -168,6 +173,12 @@ export function ChatPage() {
   function resetAutoScroll() {
     isNearBottomRef.current = true;
     lastScrollTopRef.current = scrollContainerRef.current?.scrollTop ?? 0;
+    setShowJumpToLatest(false);
+  }
+
+  function jumpToLatest() {
+    isNearBottomRef.current = true;
+    bottom.current?.scrollIntoView({ behavior: 'smooth' });
   }
 
   // Load the first page whenever the active project changes.
@@ -318,12 +329,14 @@ export function ChatPage() {
     setAttachment(undefined);
 
     if (!chatId) {
+      setAnnouncement('');
       resetAutoScroll();
       setSettledChatId(undefined);
       setMessages([]);
     } else if (startedChatId.current === chatId) {
       startedChatId.current = null;
     } else {
+      setAnnouncement('');
       resetAutoScroll();
       setSettledChatId(undefined);
       setMessages([]);
@@ -401,6 +414,23 @@ export function ChatPage() {
 
     navigate(projectId ? `/projects/${projectId}` : '/chats');
   }
+  function openDialog(next: ChatDialog) {
+    setDialog((current) => current ?? next);
+  }
+
+  useShortcuts(
+    {
+      onNewChat() {
+        newChat();
+        input.current?.focus();
+      },
+      onFocusInput: () => input.current?.focus(),
+      onOpenSwitcher: () => openDialog('switcher'),
+      onOpenHelp: () => openDialog('shortcuts'),
+    },
+    input,
+    dialog === null,
+  );
 
   function storeChat(chat: Chat) {
     setChats((current) => {
@@ -411,19 +441,6 @@ export function ChatPage() {
         : [chat, ...current];
     });
   }
-
-  useShortcuts(
-    {
-      onNewChat() {
-        newChat();
-        input.current?.focus();
-      },
-      onFocusInput: () => input.current?.focus(),
-      onOpenHelp: () => setShortcutsOpen(true),
-    },
-    input,
-    !shortcutsOpen,
-  );
 
   async function loadChatTools() {
     if (chatId) {
@@ -577,11 +594,8 @@ export function ChatPage() {
     streamControllerRef.current?.abort();
   }
 
-  function finishAbortedResponse(
-    submittedChatId?: string,
-    responseChatId?: string,
-    receivedConversation = false,
-  ) {
+  function finishAbortedResponse(submittedChatId?: string, responseChatId?: string, receivedConversation = false) {
+    setAnnouncement('');
     setActiveTools([]);
 
     const responseIsVisible =
@@ -629,6 +643,7 @@ export function ChatPage() {
     setActiveTools([]);
     setBusy(true);
     setStreaming(true);
+    setAnnouncement('QuietChat is replying');
     resetAutoScroll();
 
     setMessages((current) => [
@@ -687,6 +702,7 @@ export function ChatPage() {
         (responseChatId !== undefined && startedChatId.current === responseChatId);
 
       if (responseIsVisible) {
+        setAnnouncement('');
         setError(
           reason instanceof ApiError ? reason.message : 'The assistant could not reply. Please try again.',
         );
@@ -726,7 +742,7 @@ export function ChatPage() {
     setError('');
     setActiveTools([]);
     setBusy(true);
-
+    setAnnouncement('QuietChat is replying');
     setMessages((current) => [...current, { id: temporaryId, role: 'assistant', content: '' }]);
 
     let completed = false;
@@ -755,6 +771,7 @@ export function ChatPage() {
             ),
           );
         } else if (event.type === 'tool') {
+          if (event.status === 'started') setAnnouncement(`Using ${event.name.replace(/[_-]+/g, ' ')}`);
           setActiveTools((current) => {
             const existing = current.filter((tool) => tool.name !== event.name);
 
@@ -762,6 +779,7 @@ export function ChatPage() {
           });
         } else if (event.type === 'done') {
           completed = true;
+          setAnnouncement('Reply ready');
 
           setMessages((current) =>
             current
@@ -769,12 +787,12 @@ export function ChatPage() {
               .map((message) =>
                 message.id === messageId
                   ? {
-                      ...message,
-                      id: event.messageId,
-                      content: event.text,
-                      toolsUsed: event.toolsUsed,
-                      usage: event.usage,
-                    }
+                    ...message,
+                    id: event.messageId,
+                    content: event.text,
+                    toolsUsed: event.toolsUsed,
+                    usage: event.usage,
+                  }
                   : message,
               ),
           );
@@ -783,6 +801,7 @@ export function ChatPage() {
           break;
         } else if (event.type === 'error') {
           completed = true;
+          setAnnouncement('');
           setError(event.message);
 
           setMessages((current) => current.filter((message) => message.id !== temporaryId));
@@ -797,6 +816,7 @@ export function ChatPage() {
       }
     } catch (reason) {
       if (requestId === regenerationId.current) {
+        setAnnouncement('');
         setError(
           reason instanceof ApiError
             ? reason.message
@@ -932,7 +952,7 @@ export function ChatPage() {
       );
     } else if (event.type === 'tool') {
       if (!responseIsVisible) return;
-
+      if (event.status === 'started') setAnnouncement(`Using ${event.name.replace(/[_-]+/g, ' ')}`);
       setActiveTools((current) => {
         const existing = current.filter((tool) => tool.name !== event.name);
 
@@ -946,7 +966,7 @@ export function ChatPage() {
       markResponseDone();
 
       if (!responseIsVisible) return;
-
+      setAnnouncement('Reply ready');
       setMessages((current) => {
         const reply: Message = {
           id: event.messageId,
@@ -978,7 +998,7 @@ export function ChatPage() {
       }
 
       if (!responseIsVisible) return;
-
+      setAnnouncement('');
       setError(event.message);
 
       setMessages((current) => current.filter((message) => message.id !== 'assistant-pending'));
@@ -997,6 +1017,7 @@ export function ChatPage() {
         open={sidebarOpen}
         collapsed={sidebarCollapsed}
         onNewChat={newChat}
+        onOpenSwitcher={() => openDialog('switcher')}
         onRenameChat={handleRenameChat}
         onPinChat={handlePinChat}
         onSignOut={() => void logout()}
@@ -1012,16 +1033,17 @@ export function ChatPage() {
       />
 
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <ReplyAnnouncer message={announcement} />
         {projectId && !projectComposerOpen ? (
           <>
             <AppHeader
               title={activeProject?.data.title ?? 'Project'}
               sidebarCollapsed={sidebarCollapsed}
               onMenuClick={openSidebar}
-              onSearchClick={() => setSearchOpen(true)}
+              onSearchClick={() => openDialog('search')}
               messages={[]}
               busy={false}
-              onShortcutsClick={() => setShortcutsOpen(true)}
+              onShortcutsClick={() => openDialog('shortcuts')}
             />
 
             <section className="min-h-0 flex-1 overflow-y-auto px-5 py-8 sm:px-10">
@@ -1177,48 +1199,58 @@ export function ChatPage() {
               title={title}
               sidebarCollapsed={sidebarCollapsed}
               onMenuClick={openSidebar}
-              onSearchClick={() => setSearchOpen(true)}
+              onSearchClick={() => openDialog('search')}
               messages={messages}
+              loading={messagesLoading}
               busy={busy}
-              onShortcutsClick={() => setShortcutsOpen(true)}
+              onShortcutsClick={() => openDialog('shortcuts')}
             />
+            <div className="relative min-h-0 flex-1">
+              <section
+                ref={scrollContainerRef}
+                className="h-full overflow-y-auto px-5 pb-10 pt-4 sm:px-10"
+                onScroll={(event) => {
+                  const container = event.currentTarget;
+                  const { scrollHeight, scrollTop, clientHeight } = container;
+                  const distance = scrollHeight - scrollTop - clientHeight;
 
-            <section
-              ref={scrollContainerRef}
-              className="min-h-0 flex-1 overflow-y-auto px-5 pb-10 pt-4 sm:px-10"
-              onScroll={(event) => {
-                const container = event.currentTarget;
-                const { scrollHeight, scrollTop, clientHeight } = container;
-                const distance = scrollHeight - scrollTop - clientHeight;
+                  if (scrollTop < lastScrollTopRef.current && distance > SCROLL_UP_TOLERANCE) {
+                    isNearBottomRef.current = false;
+                    setShowJumpToLatest(true);
+                  } else if (isNearBottom(container, RESUME_AUTOSCROLL_THRESHOLD)) {
+                    isNearBottomRef.current = true;
+                    setShowJumpToLatest(false);
+                  }
 
-                if (scrollTop < lastScrollTopRef.current && distance > SCROLL_UP_TOLERANCE) {
-                  isNearBottomRef.current = false;
-                } else if (isNearBottom(container, RESUME_AUTOSCROLL_THRESHOLD)) {
-                  isNearBottomRef.current = true;
-                }
-
-                lastScrollTopRef.current = scrollTop;
-              }}
-            >
-              {messagesLoading && chatsStatus !== 'loading' && (
-                <p role="status" className="sr-only">
-                  Loading…
-                </p>
+                  lastScrollTopRef.current = scrollTop;
+                }}
+              >
+                {messagesLoading && chatsStatus !== 'loading' && (
+                  <p role="status" className="sr-only">
+                    Loading…
+                  </p>
+                )}
+                <MessageList
+                  messages={messages}
+                  loading={messagesLoading}
+                  busy={busy || Boolean(pendingStyle)}
+                  activeTools={activeTools}
+                  onSuggestion={applySuggestion}
+                  onRegenerate={regenerate}
+                  onBranch={handleBranch}
+                />
+                <div ref={bottom} />
+              </section>
+              {showJumpToLatest && (
+                <IconButton
+                  label="Jump to latest"
+                  onClick={jumpToLatest}
+                  className="absolute bottom-5 left-1/2 z-10 -translate-x-1/2 border border-border bg-background shadow-md"
+                >
+                  <Icon name="arrow-down" />
+                </IconButton>
               )}
-
-              <MessageList
-                messages={messages}
-                loading={messagesLoading}
-                busy={busy || Boolean(pendingStyle)}
-                activeTools={activeTools}
-                onSuggestion={applySuggestion}
-                onRegenerate={regenerate}
-                onBranch={handleBranch}
-              />
-
-              <div ref={bottom} />
-            </section>
-
+            </div>
             <div className="w-full px-4 pb-4 sm:px-10 sm:pb-6">
               {error && (
                 <p role="alert" className="mx-auto mb-3 max-w-3xl px-2 text-sm text-danger">
@@ -1266,15 +1298,22 @@ export function ChatPage() {
       </main>
 
       <SearchDialog
-        open={searchOpen}
-        onClose={() => setSearchOpen(false)}
+        open={dialog === 'search'}
+        onClose={() => setDialog(null)}
         onSelect={(result) => {
-          setSearchOpen(false);
+          setDialog(null);
           navigate(`/chats/${result.chatId}`);
         }}
       />
-
-      {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
+      {dialog === 'switcher' && (
+        <QuickSwitcher
+          chats={chats}
+          onNewChat={newChat}
+          onCloseSidebar={() => setSidebarOpen(false)}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'shortcuts' && <ShortcutsDialog onClose={() => setDialog(null)} />}
     </div>
   );
 }

@@ -150,12 +150,11 @@ describe('keyboard shortcuts', () => {
     vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
 
     const user = renderChat();
-
-    await user.click(
-      screen.getByRole('button', { name: 'Keyboard shortcuts' }),
-    );
-
-    expect(screen.getAllByText(key)).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }));
+    expect(screen.getAllByText(key)).toHaveLength(3);
+    const switcher = screen.getByText('Quick switcher', { selector: 'dt' });
+    expect(switcher.parentElement).toHaveTextContent(`Quick switcher${key}K`);
+    vi.restoreAllMocks();
   });
 
   // Held-down keys and IME typing do not trigger shortcuts
