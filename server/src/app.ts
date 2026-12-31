@@ -63,13 +63,14 @@ export function createApp(deps: {
     disabledTools: readonly string[],
     style: ResponseStyle = DEFAULT_RESPONSE_STYLE,
     projectInstructions?: string,
+    extraPrompt?: string,
   ) => {
     if (
       disabledTools.length ||
       style !== DEFAULT_RESPONSE_STYLE ||
-      projectInstructions?.trim()
+      extraPrompt || projectInstructions?.trim()
     ) {
-      return buildReplyAgent(undefined, disabledTools, style, projectInstructions);
+      return buildReplyAgent(undefined, disabledTools, style, projectInstructions, extraPrompt);
     }
 
     return defaultAgent();
