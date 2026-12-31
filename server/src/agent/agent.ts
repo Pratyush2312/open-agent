@@ -66,6 +66,7 @@ export function buildAgent(
   projectInstructions?: string,
 ) {
   const disabled = new Set(disabledTools);
+
   const agent = createAgent({
     model: model ?? llmService.getChatModel(),
     tools: tools.filter((tool) => !disabled.has(tool.name)),
