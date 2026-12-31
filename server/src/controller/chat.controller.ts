@@ -515,6 +515,7 @@ export class ChatController {
           agent,
           history,
           abortController.signal,
+          attachment?.text,
         )) {
           if (abortController.signal.aborted) break;
 
@@ -525,6 +526,7 @@ export class ChatController {
               role: 'assistant',
               content: event.text,
               toolsUsed: event.toolsUsed,
+              toolSteps: event.toolSteps,
               ...(event.usage ? { usage: event.usage } : {}),
             });
 
@@ -547,6 +549,7 @@ export class ChatController {
                 messageId: assistantMessage._id.toString(),
                 text: event.text,
                 toolsUsed: event.toolsUsed,
+                toolSteps: event.toolSteps,
                 ...(event.usage ? { usage: event.usage } : {}),
               });
             }
@@ -698,15 +701,15 @@ export class ChatController {
               break;
             }
 
-            const updatedMessage =
-              await this.messages.updateAssistantForRegeneration({
-                messageId: assistantMessage._id.toString(),
-                chatId: conversationId,
-                userId,
-                content: event.text,
-                toolsUsed: event.toolsUsed,
-                usage: event.usage,
-              });
+            const updatedMessage = await this.messages.updateAssistantForRegeneration({
+              messageId: assistantMessage._id.toString(),
+              chatId: conversationId,
+              userId,
+              content: event.text,
+              toolsUsed: event.toolsUsed,
+              toolSteps: event.toolSteps,
+              usage: event.usage,
+            });
 
             if (!updatedMessage) {
               writeSseEvent(res, {
@@ -728,6 +731,7 @@ export class ChatController {
               messageId: updatedMessage._id.toString(),
               text: event.text,
               toolsUsed: event.toolsUsed,
+              toolSteps: event.toolSteps,
               ...(updatedMessage.usage ? { usage: updatedMessage.usage } : {}),
             });
 

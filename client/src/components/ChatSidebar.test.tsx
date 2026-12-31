@@ -1,9 +1,9 @@
+import { createRef } from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { ChatSidebar } from './ChatSidebar.tsx';
-
 describe('ChatSidebar search', () => {
   const chats = [
     {
@@ -21,7 +21,7 @@ describe('ChatSidebar search', () => {
   function renderSidebar() {
     return render(
       <MemoryRouter>
-        <ChatSidebar
+        <ChatSidebar drawerRef={createRef<HTMLElement>()}
           chats={chats}
           projects={[]}
           projectsLoading={false}
@@ -97,7 +97,7 @@ describe('ChatSidebar search', () => {
 
     render(
       <MemoryRouter>
-        <ChatSidebar
+        <ChatSidebar drawerRef={createRef<HTMLElement>()}
           chats={[
             {
               id: 'pinned-1',
@@ -143,7 +143,7 @@ describe('ChatSidebar date groups', () => {
 
       render(
         <MemoryRouter>
-          <ChatSidebar
+          <ChatSidebar drawerRef={createRef<HTMLElement>()}
             chats={[
               {
                 id: 'today',
@@ -208,7 +208,7 @@ describe('ChatSidebar pinning', () => {
   it('displays pinned chats above date groups, most recently pinned first', () => {
     render(
       <MemoryRouter>
-        <ChatSidebar
+        <ChatSidebar drawerRef={createRef<HTMLElement>()}
           chats={[
             {
               id: 'chat-1',
@@ -267,7 +267,7 @@ describe('ChatSidebar pinning', () => {
 
     render(
       <MemoryRouter>
-        <ChatSidebar
+        <ChatSidebar drawerRef={createRef<HTMLElement>()}
           chats={[{ id: 'chat-1', title: 'Trip to Kyoto' }]}
           projects={[]}
           projectsLoading={false}
@@ -300,7 +300,7 @@ describe('ChatSidebar pinning', () => {
 
     render(
       <MemoryRouter>
-        <ChatSidebar
+        <ChatSidebar drawerRef={createRef<HTMLElement>()}
           chats={[
             {
               id: 'chat-1',
@@ -339,12 +339,13 @@ describe('ChatSidebar pinning', () => {
 
     render(
       <MemoryRouter>
-        <ChatSidebar
+        <ChatSidebar drawerRef={createRef<HTMLElement>()}
           chats={[{ id: 'chat-1', title: 'Trip to Kyoto' }]}
           projects={[]}
           projectsLoading={false}
           open={false}
           collapsed={false}
+         
           onNewChat={vi.fn()}
           onOpenSwitcher={vi.fn()}
           onRenameChat={vi.fn().mockResolvedValue(undefined)}
@@ -374,7 +375,7 @@ describe('ChatSidebar loading states', () => {
   ) {
     return render(
       <MemoryRouter>
-        <ChatSidebar
+        <ChatSidebar drawerRef={createRef<HTMLElement>()}
           chats={chats}
           status={status}
           open={false}
